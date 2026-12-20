@@ -100,10 +100,27 @@ internal sealed class AggregateStorageSummary
 internal static class AppServices
 {
 	internal const string ScanMutexName = @"Local\StorageWatchReport";
+	internal static readonly string AppDisplayVersion = ResolveDisplayVersion();
 	internal static readonly string StatusPath = Path.Combine(Scan.home, "status.txt");
 	internal static readonly string PreviousTsvPath = Path.Combine(Scan.home, "previous.tsv");
 	internal static readonly string NoticePath = Path.Combine(Scan.home, "notice.txt");
 	internal static readonly string MonitoredDrivesPath = Path.Combine(Policy.Data, "monitored-drives.txt");
+
+	private static string ResolveDisplayVersion()
+	{
+		try
+		{
+			object[] attrs = typeof(AppServices).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false);
+			if (attrs != null && attrs.Length > 0)
+			{
+				System.Reflection.AssemblyInformationalVersionAttribute attr = attrs[0] as System.Reflection.AssemblyInformationalVersionAttribute;
+				if (attr != null && !string.IsNullOrEmpty(attr.InformationalVersion))
+					return attr.InformationalVersion;
+			}
+		}
+		catch { }
+		return "3.0.0-rc.3";
+	}
 
 	internal static bool IsPortableMode()
 	{
@@ -259,6 +276,9 @@ internal static class AppServices
 
 	internal static void RecordLegacyStatus(IList<DriveMetric> drives)
 	{
+		string blockedReason;
+		if (!AppExecutionContext.GuardProductionOperation("record status log", out blockedReason))
+			return;
 		try
 		{
 			Directory.CreateDirectory(Scan.home);
@@ -278,6 +298,7 @@ internal static class AppServices
 
 	internal static void SaveMonitoredDrives(IEnumerable<string> driveRoots)
 	{
+		AppExecutionContext.RequireProductionOperation("save monitored drives");
 		List<string> clean = new List<string>();
 		if (driveRoots != null)
 		{
@@ -296,6 +317,7 @@ internal static class AppServices
 
 	internal static void RunDiskScan(Settings settings, CancellationToken token, Action<long> progress)
 	{
+		AppExecutionContext.RequireProductionOperation("scan local drives");
 		Mutex mutex = new Mutex(false, ScanMutexName);
 		bool acquired = false;
 		try
@@ -311,22 +333,7 @@ internal static class AppServices
 			if (!acquired)
 				throw new InvalidOperationException("Another Storage Watch scan is already running.");
 
-			// Preserve previous scan baseline before replacing folders.tsv
-			if (File.Exists(Scan.file))
-			{
-				try
-				{
-					string tempPrev = PreviousTsvPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-					File.Copy(Scan.file, tempPrev, true);
-					if (File.Exists(PreviousTsvPath))
-						File.Replace(tempPrev, PreviousTsvPath, null, true);
-					else
-						File.Move(tempPrev, PreviousTsvPath);
-				}
-				catch (IOException) { }
-				catch (UnauthorizedAccessException) { }
-			}
-
+			// Let Scan.Run rotate previous.tsv atomically ONLY after the new scan finishes successfully.
 			IEnumerable<string> exclusions = settings != null ? settings.ExcludedPaths : null;
 			Scan.Run(token, progress, exclusions);
 
@@ -640,6 +647,7 @@ internal static class AppServices
 
 	internal static void SaveCleanupRoots(IEnumerable<string> roots)
 	{
+		AppExecutionContext.RequireProductionOperation("update allowed project folders");
 		List<string> clean = new List<string>();
 		if (roots != null)
 		{
@@ -696,7 +704,8 @@ internal static class AppServices
 	internal static string FormatSignedBytes(long delta)
 	{
 		if (delta == 0) return "0 B";
-		return (delta > 0 ? "+" : "-") + Analysis.Format(Math.Abs(delta));
+		long abs = delta == long.MinValue ? long.MaxValue : Math.Abs(delta);
+		return (delta > 0 ? "+" : "-") + Analysis.Format(abs);
 	}
 
 	internal static string FormatGiB(long bytes)
@@ -708,6 +717,9 @@ internal static class AppServices
 
 	internal static void RevealInExplorer(string path)
 	{
+		string blockedReason;
+		if (!AppExecutionContext.GuardProductionOperation("open File Explorer", out blockedReason))
+			return;
 		if (string.IsNullOrEmpty(path) || path.IndexOf('"') >= 0)
 			return;
 		string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
@@ -731,6 +743,9 @@ internal static class AppServices
 
 	internal static void OpenDataFolder()
 	{
+		string blockedReason;
+		if (!AppExecutionContext.GuardProductionOperation("open reports folder", out blockedReason))
+			return;
 		try
 		{
 			Directory.CreateDirectory(Policy.Data);
@@ -752,7 +767,8 @@ internal static class AppServices
 	internal static string BuildDiagnosticsReport(Settings settings)
 	{
 		StringBuilder sb = new StringBuilder();
-		sb.AppendLine("Storage Watch v3.0.0 Diagnostics");
+		sb.AppendLine("Storage Watch v" + AppDisplayVersion + " Diagnostics");
+		sb.AppendLine("Execution Mode: " + AppExecutionContext.Mode.ToString());
 		sb.AppendLine("OS: " + Environment.OSVersion.VersionString);
 		sb.AppendLine(".NET Runtime: " + Environment.Version.ToString());
 		sb.AppendLine("64-bit Process: " + (Environment.Is64BitProcess ? "Yes" : "No"));
@@ -762,14 +778,22 @@ internal static class AppServices
 		sb.AppendLine("Geist Mono Loaded: " + (BrandFonts.IsGeistMonoLoaded ? "Yes" : "Fallback"));
 		sb.AppendLine("High Contrast: " + (DesignTokens.IsHighContrast ? "Yes" : "No"));
 		sb.AppendLine("Reduced Motion: " + (DesignTokens.ReducedMotion ? "Yes" : "No"));
-		sb.AppendLine("Data Directory: " + Policy.Data);
-		sb.AppendLine("Reports Present: " + (File.Exists(Scan.file) ? "Yes" : "No"));
-		sb.AppendLine("Snapshots Count: " + History.ListSnapshots().Count);
+		if (!AppExecutionContext.IsSampleMode)
+		{
+			sb.AppendLine("Data Directory: " + Policy.Data);
+			sb.AppendLine("Reports Present: " + (File.Exists(Scan.file) ? "Yes" : "No"));
+			sb.AppendLine("Snapshots Count: " + History.ListSnapshots().Count);
+		}
+		else
+		{
+			sb.AppendLine("Data Directory: (hidden in sample data mode)");
+		}
 		return sb.ToString();
 	}
 
 	internal static void RecycleDirectory(string path)
 	{
+		AppExecutionContext.RequireProductionOperation("send folder to Recycle Bin");
 		Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(
 			path,
 			Microsoft.VisualBasic.FileIO.UIOption.AllDialogs,

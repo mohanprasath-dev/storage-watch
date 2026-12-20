@@ -26,6 +26,7 @@ internal sealed class CleanupDialogRequest
 internal sealed class CleanupConfirmationDialog : Window
 {
 	private bool _confirmed;
+	private bool _simulatedClicked;
 	private readonly Button _cancelBtn;
 
 	internal static bool ShowConfirmation(Window owner, CleanupDialogRequest request)
@@ -35,6 +36,17 @@ internal sealed class CleanupConfirmationDialog : Window
 		CleanupConfirmationDialog dlg = new CleanupConfirmationDialog(owner, request);
 		bool? res = dlg.ShowDialog();
 		return res.HasValue && res.Value && dlg._confirmed;
+	}
+
+	internal static bool ShowSimulatedConfirmation(Window owner, CleanupDialogRequest request)
+	{
+		if (request == null)
+			return false;
+		request.IsSimulatedTutorialExample = true;
+		CleanupConfirmationDialog dlg = new CleanupConfirmationDialog(owner, request);
+		dlg.ShowDialog();
+		// Real confirmation is never set on a simulated preview dialog.
+		return dlg._simulatedClicked;
 	}
 
 	internal CleanupConfirmationDialog(Window owner, CleanupDialogRequest request)
@@ -153,7 +165,7 @@ internal sealed class CleanupConfirmationDialog : Window
 
 		// Body
 		ScrollViewer bodyScroll = new ScrollViewer();
-		bodyScroll.MaxHeight = 440;
+		bodyScroll.MaxHeight = 520;
 		bodyScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
 		bodyScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
 		bodyScroll.Padding = new Thickness(24, 4, 24, 18);
@@ -317,7 +329,9 @@ internal sealed class CleanupConfirmationDialog : Window
 		fg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
 		TextBlock safeNote = UiKit.MakeText(
-			"Moved to the Windows Recycle Bin when supported.",
+			request.IsSimulatedTutorialExample
+				? "Simulated preview — nothing is moved or deleted."
+				: "Moved to the Windows Recycle Bin when supported.",
 			11.5,
 			FontWeights.Normal,
 			"TextMutedBrush",
@@ -340,11 +354,23 @@ internal sealed class CleanupConfirmationDialog : Window
 		Grid.SetColumn(_cancelBtn, 1);
 		fg.Children.Add(_cancelBtn);
 
-		Button confirmBtn = UiKit.MakeDangerButton("Send to Recycle Bin", "trash-2", delegate
-		{
-			_confirmed = true;
-			DialogResult = true;
-		});
+		bool submitted = false;
+		Button confirmBtn = request.IsSimulatedTutorialExample
+			? UiKit.MakeSecondaryButton("Simulate action", "shield-check", delegate
+			{
+				if (submitted) return;
+				submitted = true;
+				_confirmed = false;
+				_simulatedClicked = true;
+				DialogResult = false;
+			})
+			: UiKit.MakeDangerButton("Send to Recycle Bin", "trash-2", delegate
+			{
+				if (submitted) return;
+				submitted = true;
+				_confirmed = true;
+				DialogResult = true;
+			});
 		confirmBtn.IsDefault = false;
 		confirmBtn.TabIndex = 1;
 		Grid.SetColumn(confirmBtn, 2);
@@ -356,7 +382,7 @@ internal sealed class CleanupConfirmationDialog : Window
 
 		card.Child = root;
 		outerShadowPad.Child = card;
-		Content = outerShadowPad;
+		Content = new ZoomHost(this, outerShadowPad);
 
 		Loaded += delegate
 		{

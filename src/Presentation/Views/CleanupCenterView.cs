@@ -130,7 +130,7 @@ internal sealed class CleanupCenterView : Grid
 		alTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 		alTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		StackPanel alTitle = new StackPanel();
-		alTitle.Children.Add(UiKit.MakeText("Allowed project folders (cleanup-roots.txt)", 14, FontWeights.SemiBold, "TextPrimaryBrush"));
+		alTitle.Children.Add(UiKit.MakeText("Allowed project folders", 14, FontWeights.SemiBold, "TextPrimaryBrush"));
 		alTitle.Children.Add(UiKit.MakeText(
 			"Only verified regenerable folders (node_modules, target, .next) inside these directories can be reviewed for Recycle Bin cleanup. Whole drives, your user profile, and OS folders are blocked.",
 			12, FontWeights.Regular, "TextSecondaryBrush"));
@@ -231,7 +231,13 @@ internal sealed class CleanupCenterView : Grid
 
 	internal void SetDemoMode(bool isDemo)
 	{
-		_isDemoMode = isDemo;
+		if (_isDemoMode != isDemo)
+		{
+			_isDemoMode = isDemo;
+			_selected = null;
+			_drawerHost.Visibility = Visibility.Collapsed;
+			_drawerHost.Content = null;
+		}
 	}
 
 	internal FrameworkElement GetSpotlightTarget(string key)
@@ -251,15 +257,19 @@ internal sealed class CleanupCenterView : Grid
 		_settings = settings;
 		_report = report;
 		_allCandidates.Clear();
+		_selected = null;
+		_drawerHost.Visibility = Visibility.Collapsed;
+		_drawerHost.Content = null;
 
-		string[] roots = _isDemoMode ? new string[0] : AppServices.ReadCleanupRoots();
+		bool isSample = _isDemoMode || AppExecutionContext.IsSampleMode;
+		string[] roots = isSample ? new string[0] : AppServices.ReadCleanupRoots();
 		if (report != null && report.Rows != null)
 		{
 			for (int i = 0; i < report.Rows.Count; i++)
 			{
 				ReportFolderRow row = report.Rows[i];
 				if (row.Removed || row.Artifact == null) continue;
-				if (!_isDemoMode)
+				if (!isSample)
 					row.IsCleanupEligible = roots.Length > 0 && Policy.Eligible(row.Path, row.Kind, roots);
 				if (row.Artifact.Classification != ArtifactClass.Unknown || row.IsCleanupEligible)
 					_allCandidates.Add(row);
@@ -281,7 +291,7 @@ internal sealed class CleanupCenterView : Grid
 		_allowlistHost.Children.Clear();
 		_allowlistError.Visibility = Visibility.Collapsed;
 
-		if (_isDemoMode)
+		if (_isDemoMode || AppExecutionContext.IsSampleMode)
 		{
 			_allowlistHost.Children.Add(UiKit.MakeText(
 				"Sample data mode: allowed project folders cannot be modified here.",
@@ -326,6 +336,11 @@ internal sealed class CleanupCenterView : Grid
 
 			Button rm = UiKit.MakeGhostButton("Remove", "x", delegate
 			{
+				if (_isDemoMode || AppExecutionContext.IsSampleMode)
+				{
+					RaiseToast("Exit sample data mode to configure real allowed project folders.", "warning");
+					return;
+				}
 				List<string> next = AppServices.ReadCleanupRoots()
 					.Where(r => !string.Equals(r, root, StringComparison.OrdinalIgnoreCase))
 					.ToList();
@@ -351,7 +366,7 @@ internal sealed class CleanupCenterView : Grid
 
 	private void AddAllowedFolder()
 	{
-		if (_isDemoMode)
+		if (_isDemoMode || AppExecutionContext.IsSampleMode)
 		{
 			RaiseToast("Exit sample data mode to configure real allowed project folders.", "warning");
 			return;
@@ -454,7 +469,7 @@ internal sealed class CleanupCenterView : Grid
 			return;
 		}
 
-		string[] roots = _isDemoMode ? new string[0] : AppServices.ReadCleanupRoots();
+		string[] roots = (_isDemoMode || AppExecutionContext.IsSampleMode) ? new string[0] : AppServices.ReadCleanupRoots();
 		for (int i = 0; i < items.Count; i++)
 		{
 			_listHost.Children.Add(BuildCandidateRow(items[i], roots, i == items.Count - 1));
@@ -601,7 +616,9 @@ internal sealed class CleanupCenterView : Grid
 		}
 		else
 		{
-			string reason = AppServices.ExplainCleanupIneligibility(row, AppServices.ReadCleanupRoots());
+			string reason = (_isDemoMode || AppExecutionContext.IsSampleMode)
+				? "Sample data mode: real allowed project folders and Recycle Bin actions are disabled."
+				: AppServices.ExplainCleanupIneligibility(row, AppServices.ReadCleanupRoots());
 			Border whyCard = new Border();
 			whyCard.CornerRadius = DesignTokens.RadiusInput;
 			whyCard.Padding = new Thickness(12, 10, 12, 10);
@@ -649,6 +666,7 @@ internal sealed class CleanupCenterView : Grid
 			return;
 		}
 		bool deleted = false;
+		bool recycleAttempted = false;
 		string blockedReason = null;
 
 		Policy.Request(
@@ -664,7 +682,7 @@ internal sealed class CleanupCenterView : Grid
 				req.FullPath = row.Path;
 				req.MeasuredSizeText = Analysis.Format(row.SizeBytes) + " (last scan)";
 				req.MeasuredTimestampText = _report != null ? AppServices.FormatRelativeTime(_report.LastScanUtc) : "Unknown";
-				req.ItemCountText = "Verified at confirmation time";
+				req.ItemCountText = "Eligibility rechecked right before recycling";
 				req.Classification = DevIntel.FormatClass(row.Artifact.Classification);
 				req.Ecosystem = string.IsNullOrEmpty(row.Artifact.Ecosystem) ? row.Kind : row.Artifact.Ecosystem;
 				req.Impact = row.Artifact.RemovalImpact;
@@ -678,6 +696,7 @@ internal sealed class CleanupCenterView : Grid
 			},
 			delegate
 			{
+				recycleAttempted = true;
 				try
 				{
 					AppServices.RecycleDirectory(row.Path);
@@ -701,6 +720,10 @@ internal sealed class CleanupCenterView : Grid
 		else if (!string.IsNullOrEmpty(blockedReason))
 		{
 			RaiseToast(blockedReason, "warning");
+		}
+		else if (recycleAttempted)
+		{
+			RaiseToast("The folder is still on disk. Sending to Recycle Bin was canceled or blocked.", "warning");
 		}
 	}
 

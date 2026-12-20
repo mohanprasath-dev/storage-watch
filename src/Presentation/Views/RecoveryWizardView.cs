@@ -114,8 +114,8 @@ internal sealed class RecoveryWizardView : Grid
 		{
 			Mode = FocusMode.RecentlyGrowing,
 			Title = "Recently growing folders",
-			Description = "Compares against your previous scan.",
-			ScanModeLabel = "Detailed",
+			Description = "Compares against your previous scan. From your saved scan snapshot.",
+			ScanModeLabel = "Saved snapshot",
 			IconName = "trending-up",
 			BadgeTone = "lavender"
 		},
@@ -123,8 +123,8 @@ internal sealed class RecoveryWizardView : Grid
 		{
 			Mode = FocusMode.DeveloperFiles,
 			Title = "Developer build files",
-			Description = "Finds node_modules, target, .venv, .next, and caches.",
-			ScanModeLabel = "Detailed",
+			Description = "Finds node_modules, target, .venv, .next, and caches. From your saved scan snapshot.",
+			ScanModeLabel = "Saved snapshot",
 			IconName = "code-2",
 			BadgeTone = "sage"
 		},
@@ -141,8 +141,8 @@ internal sealed class RecoveryWizardView : Grid
 		{
 			Mode = FocusMode.AppManaged,
 			Title = "Application-managed storage",
-			Description = "Inspects Docker, WSL, and system-managed space.",
-			ScanModeLabel = "Fast",
+			Description = "Inspects Docker, WSL, and system-managed space. From your saved scan snapshot.",
+			ScanModeLabel = "Saved snapshot",
 			IconName = "layers",
 			BadgeTone = "neutral"
 		}
@@ -172,14 +172,23 @@ internal sealed class RecoveryWizardView : Grid
 	private FindingItem _selectedItem;
 	private ActionResultState _actionResult;
 
-	private CancellationTokenSource _scanCts;
+	private sealed class ScanRunState
+	{
+		internal CancellationTokenSource Cts;
+		internal Stopwatch Stopwatch;
+		internal long ItemsExamined;
+		internal string CurrentOperation = "Preparing analysis...";
+		internal int DemoTickCount;
+		internal volatile bool Cancelled;
+	}
+
+	private ScanRunState _activeRun;
 	private DispatcherTimer _progressTimer;
-	private Stopwatch _scanStopwatch;
 	private bool _isScanning;
-	private long _itemsExamined;
-	private string _currentOperation = "Preparing analysis...";
+	private long _lastItemsExamined;
+	private string _lastOperation = "Preparing analysis...";
+	private TimeSpan _lastElapsed = TimeSpan.Zero;
 	private string _scanError = string.Empty;
-	private int _demoTickCount;
 
 	// Live controls on Step 3 (Analyze)
 	private TextBlock _scanOpText;
@@ -333,6 +342,14 @@ internal sealed class RecoveryWizardView : Grid
 		_owner = owner;
 	}
 
+	private void SelectItem(FindingItem item)
+	{
+		bool changed = !object.ReferenceEquals(_selectedItem, item);
+		_selectedItem = item;
+		if (changed)
+			_actionResult = null;
+	}
+
 	internal void Configure(Settings settings, IList<DriveMetric> drives, ReportDataset report, bool isDemoMode, string initialDriveRoot = null)
 	{
 		CancelActiveWork();
@@ -354,6 +371,7 @@ internal sealed class RecoveryWizardView : Grid
 		_selectedItem = null;
 		_actionResult = null;
 		_scanError = string.Empty;
+		_currentStep = 0;
 
 		_demoBadge.Visibility = _isDemoMode ? Visibility.Visible : Visibility.Collapsed;
 
@@ -381,9 +399,9 @@ internal sealed class RecoveryWizardView : Grid
 		// Populate findings from the supplied dataset right away so direct navigation works cleanly.
 		PopulateFindingsFromReport(_report);
 		if (_findings.Count > 0)
-			_selectedItem = PickPreferredReviewItem(_findings);
+			SelectItem(PickPreferredReviewItem(_findings));
 
-		ShowStep(_currentStep);
+		ShowStep(0);
 	}
 
 	internal void ShowStep(int stepIndex)
@@ -403,14 +421,14 @@ internal sealed class RecoveryWizardView : Grid
 		{
 			PopulateFindingsFromReport(_report);
 			if (_selectedItem == null && _findings.Count > 0)
-				_selectedItem = PickPreferredReviewItem(_findings);
+				SelectItem(PickPreferredReviewItem(_findings));
 		}
 		else if (_currentStep == 4 && _selectedItem == null)
 		{
 			if (_findings.Count == 0)
 				PopulateFindingsFromReport(_report);
 			if (_findings.Count > 0)
-				_selectedItem = PickPreferredReviewItem(_findings);
+				SelectItem(PickPreferredReviewItem(_findings));
 		}
 
 		switch (_currentStep)
@@ -493,17 +511,28 @@ internal sealed class RecoveryWizardView : Grid
 	private void StopScanInternals()
 	{
 		_isScanning = false;
-		if (_scanCts != null)
+		ScanRunState run = _activeRun;
+		_activeRun = null;
+		if (run != null)
 		{
-			try { _scanCts.Cancel(); }
-			catch { }
-			try { _scanCts.Dispose(); }
-			catch { }
-			_scanCts = null;
+			run.Cancelled = true;
+			_lastItemsExamined = Interlocked.Read(ref run.ItemsExamined);
+			_lastOperation = run.CurrentOperation ?? _lastOperation;
+			if (run.Stopwatch != null)
+			{
+				run.Stopwatch.Stop();
+				_lastElapsed = run.Stopwatch.Elapsed;
+			}
+			if (run.Cts != null)
+			{
+				try { run.Cts.Cancel(); }
+				catch { }
+				try { run.Cts.Dispose(); }
+				catch { }
+				run.Cts = null;
+			}
 		}
 		StopProgressTimer();
-		if (_scanStopwatch != null)
-			_scanStopwatch.Stop();
 		StopCapsuleAnimation();
 	}
 
@@ -559,7 +588,7 @@ internal sealed class RecoveryWizardView : Grid
 		if (_currentStep == 3)
 		{
 			if (_selectedItem == null && _findings.Count > 0)
-				_selectedItem = PickPreferredReviewItem(_findings);
+				SelectItem(PickPreferredReviewItem(_findings));
 			ShowStep(4);
 			return;
 		}
@@ -882,7 +911,7 @@ internal sealed class RecoveryWizardView : Grid
 			ok.Margin = new Thickness(0, 0, 6, 4);
 			badges.Children.Add(ok);
 		}
-		if (isRecommended && dm.Ready)
+		if (isRecommended && dm.Ready && dm.LowSpace)
 		{
 			Border rec = UiKit.MakeStatusBadge("Recommended", "info");
 			rec.Margin = new Thickness(0, 0, 6, 4);
@@ -1129,53 +1158,63 @@ internal sealed class RecoveryWizardView : Grid
 	{
 		CancelActiveWork();
 		_scanError = string.Empty;
-		_itemsExamined = 0;
-		_demoTickCount = 0;
-		_isScanning = true;
-		_scanStopwatch = Stopwatch.StartNew();
+		_lastItemsExamined = 0;
+		_lastElapsed = TimeSpan.Zero;
 
 		FocusOption focus = GetFocusOption(_selectedFocus);
-		_currentOperation = _isDemoMode
+		ScanRunState run = new ScanRunState();
+		run.Stopwatch = Stopwatch.StartNew();
+		run.CurrentOperation = _isDemoMode
 			? "Inspecting isolated sample dataset (simulated)..."
 			: "Starting " + focus.ScanModeLabel.ToLowerInvariant() + " analysis...";
+		_lastOperation = run.CurrentOperation;
+		_activeRun = run;
+		_isScanning = true;
+		int startGeneration = AppExecutionContext.Generation;
 
 		ShowStep(2);
 
-		if (_isDemoMode)
+		if (_isDemoMode || AppExecutionContext.IsSampleMode)
 		{
-			_progressTimer = new DispatcherTimer();
-			_progressTimer.Interval = TimeSpan.FromMilliseconds(180);
-			_progressTimer.Tick += delegate
+			DispatcherTimer demoTimer = new DispatcherTimer();
+			demoTimer.Interval = TimeSpan.FromMilliseconds(180);
+			_progressTimer = demoTimer;
+			demoTimer.Tick += delegate
 			{
-				_demoTickCount++;
-				if (_demoTickCount == 1)
+				if (run.Cancelled || _activeRun != run || AppExecutionContext.Generation != startGeneration)
 				{
-					_itemsExamined = 1420;
-					_currentOperation = "Reading synthetic folder metadata...";
+					demoTimer.Stop();
+					return;
 				}
-				else if (_demoTickCount == 2)
+				run.DemoTickCount++;
+				if (run.DemoTickCount == 1)
 				{
-					_itemsExamined = 4890;
-					_currentOperation = "Grouping sample items and checking nested paths...";
+					Interlocked.Exchange(ref run.ItemsExamined, 1420);
+					run.CurrentOperation = "Reading synthetic folder metadata...";
 				}
-				else if (_demoTickCount == 3)
+				else if (run.DemoTickCount == 2)
 				{
-					_itemsExamined = 9340;
-					_currentOperation = "Classifying developer build files and caches...";
+					Interlocked.Exchange(ref run.ItemsExamined, 4890);
+					run.CurrentOperation = "Grouping sample items and checking nested paths...";
+				}
+				else if (run.DemoTickCount == 3)
+				{
+					Interlocked.Exchange(ref run.ItemsExamined, 9340);
+					run.CurrentOperation = "Classifying developer build files and caches...";
 				}
 				else
 				{
-					_itemsExamined = 12840;
-					_currentOperation = "Sample analysis complete.";
+					Interlocked.Exchange(ref run.ItemsExamined, 12840);
+					run.CurrentOperation = "Sample analysis complete.";
 					StopScanInternals();
 					PopulateFindingsFromReport(_report);
-					_selectedItem = _findings.Count > 0 ? PickPreferredReviewItem(_findings) : null;
+					SelectItem(_findings.Count > 0 ? PickPreferredReviewItem(_findings) : null);
 					ShowStep(3);
 					return;
 				}
 				UpdateLiveProgressText();
 			};
-			_progressTimer.Start();
+			demoTimer.Start();
 			return;
 		}
 
@@ -1185,13 +1224,23 @@ internal sealed class RecoveryWizardView : Grid
 		Settings settings = _settings;
 		ReportDataset existingReport = _report;
 
-		_scanCts = new CancellationTokenSource();
-		CancellationToken token = _scanCts.Token;
+		CancellationTokenSource cts = new CancellationTokenSource();
+		run.Cts = cts;
+		CancellationToken token = cts.Token;
 
-		_progressTimer = new DispatcherTimer();
-		_progressTimer.Interval = TimeSpan.FromMilliseconds(200);
-		_progressTimer.Tick += delegate { UpdateLiveProgressText(); };
-		_progressTimer.Start();
+		DispatcherTimer liveTimer = new DispatcherTimer();
+		liveTimer.Interval = TimeSpan.FromMilliseconds(200);
+		_progressTimer = liveTimer;
+		liveTimer.Tick += delegate
+		{
+			if (run.Cancelled || _activeRun != run || AppExecutionContext.Generation != startGeneration)
+			{
+				liveTimer.Stop();
+				return;
+			}
+			UpdateLiveProgressText();
+		};
+		liveTimer.Start();
 
 		Task.Run(delegate
 		{
@@ -1199,55 +1248,56 @@ internal sealed class RecoveryWizardView : Grid
 			{
 				if (mode == FocusMode.DuplicateFiles)
 				{
-					_currentOperation = "Hashing file contents to identify true duplicates...";
+					run.CurrentOperation = "Hashing file contents to identify true duplicates...";
 					DuplicateReport dup = Duplicates.Find(
 						targetPath,
 						1024L * 1024L,
 						token,
 						delegate(string status)
 						{
-							if (!string.IsNullOrEmpty(status))
-								_currentOperation = status;
+							if (!run.Cancelled && !string.IsNullOrEmpty(status))
+								run.CurrentOperation = status;
 						},
 						settings);
-					Interlocked.Exchange(ref _itemsExamined, dup.FilesScanned);
+					Interlocked.Exchange(ref run.ItemsExamined, dup.FilesScanned);
 					List<FindingItem> built = BuildFindingsFromDuplicates(dup);
 					Dispatcher.BeginInvoke(new Action(delegate
 					{
-						if (token.IsCancellationRequested)
+						if (run.Cancelled || _activeRun != run || AppExecutionContext.Generation != startGeneration || token.IsCancellationRequested)
 							return;
 						StopScanInternals();
 						_findings = built;
-						_selectedItem = _findings.Count > 0 ? PickPreferredReviewItem(_findings) : null;
+						SelectItem(_findings.Count > 0 ? PickPreferredReviewItem(_findings) : null);
 						ShowStep(3);
 					}));
 				}
 				else if (mode == FocusMode.RecentlyGrowing || mode == FocusMode.DeveloperFiles || mode == FocusMode.AppManaged)
 				{
-					_currentOperation = "Reviewing saved scan snapshot for " + targetPath + "...";
+					run.CurrentOperation = "Reviewing saved scan snapshot for " + targetPath + "...";
 					Thread.Sleep(250);
 					token.ThrowIfCancellationRequested();
 					List<FindingItem> built = BuildFindingsFromReportInternal(existingReport, mode, targetPath);
-					Interlocked.Exchange(ref _itemsExamined, built.Count);
+					Interlocked.Exchange(ref run.ItemsExamined, built.Count);
 					Dispatcher.BeginInvoke(new Action(delegate
 					{
-						if (token.IsCancellationRequested)
+						if (run.Cancelled || _activeRun != run || AppExecutionContext.Generation != startGeneration || token.IsCancellationRequested)
 							return;
 						StopScanInternals();
 						_findings = built;
-						_selectedItem = _findings.Count > 0 ? PickPreferredReviewItem(_findings) : null;
+						SelectItem(_findings.Count > 0 ? PickPreferredReviewItem(_findings) : null);
 						ShowStep(3);
 					}));
 				}
 				else
 				{
-					_currentOperation = "Scanning folder metadata (read-only)...";
+					run.CurrentOperation = "Scanning folder metadata (read-only)...";
 					Analysis analysis = Analysis.Run(
 						targetPath,
 						token,
 						delegate(long count)
 						{
-							Interlocked.Exchange(ref _itemsExamined, count);
+							if (!run.Cancelled)
+								Interlocked.Exchange(ref run.ItemsExamined, count);
 						},
 						true,
 						100,
@@ -1255,11 +1305,11 @@ internal sealed class RecoveryWizardView : Grid
 					List<FindingItem> built = BuildFindingsFromAnalysis(analysis);
 					Dispatcher.BeginInvoke(new Action(delegate
 					{
-						if (token.IsCancellationRequested)
+						if (run.Cancelled || _activeRun != run || AppExecutionContext.Generation != startGeneration || token.IsCancellationRequested)
 							return;
 						StopScanInternals();
 						_findings = built;
-						_selectedItem = _findings.Count > 0 ? PickPreferredReviewItem(_findings) : null;
+						SelectItem(_findings.Count > 0 ? PickPreferredReviewItem(_findings) : null);
 						ShowStep(3);
 					}));
 				}
@@ -1272,7 +1322,7 @@ internal sealed class RecoveryWizardView : Grid
 			{
 				Dispatcher.BeginInvoke(new Action(delegate
 				{
-					if (token.IsCancellationRequested)
+					if (run.Cancelled || _activeRun != run || AppExecutionContext.Generation != startGeneration || token.IsCancellationRequested)
 						return;
 					StopScanInternals();
 					_scanError = ex.Message;
@@ -1339,7 +1389,7 @@ internal sealed class RecoveryWizardView : Grid
 			"TextPrimaryBrush",
 			false));
 		_scanOpText = UiKit.MakeText(
-			_isScanning ? _currentOperation : "Review the grouped findings when you are ready.",
+			_isScanning ? (_activeRun != null ? _activeRun.CurrentOperation : _lastOperation) : "Review the grouped findings when you are ready.",
 			13,
 			FontWeights.Normal,
 			"TextMutedBrush",
@@ -1403,9 +1453,10 @@ internal sealed class RecoveryWizardView : Grid
 		meta.Children.Add(locCell);
 
 		TextBlock countVal;
+		long currentCount = _activeRun != null ? Interlocked.Read(ref _activeRun.ItemsExamined) : _lastItemsExamined;
 		Border countCell = MakeMetaCellWithRef(
 			"Files examined",
-			Interlocked.Read(ref _itemsExamined).ToString("N0", CultureInfo.InvariantCulture),
+			currentCount.ToString("N0", CultureInfo.InvariantCulture),
 			true,
 			out countVal);
 		_scanCountText = countVal;
@@ -1495,19 +1546,25 @@ internal sealed class RecoveryWizardView : Grid
 
 	private void UpdateLiveProgressText()
 	{
+		ScanRunState run = _activeRun;
 		if (_scanOpText != null)
-			_scanOpText.Text = _currentOperation;
+			_scanOpText.Text = run != null ? run.CurrentOperation : _lastOperation;
 		if (_scanCountText != null)
-			_scanCountText.Text = Interlocked.Read(ref _itemsExamined).ToString("N0", CultureInfo.InvariantCulture);
+		{
+			long cnt = run != null ? Interlocked.Read(ref run.ItemsExamined) : _lastItemsExamined;
+			_scanCountText.Text = cnt.ToString("N0", CultureInfo.InvariantCulture);
+		}
 		if (_scanElapsedText != null)
 			_scanElapsedText.Text = FormatElapsed();
 	}
 
 	private string FormatElapsed()
 	{
-		if (_scanStopwatch == null)
-			return "00:00";
-		TimeSpan ts = _scanStopwatch.Elapsed;
+		TimeSpan ts;
+		if (_activeRun != null && _activeRun.Stopwatch != null)
+			ts = _activeRun.Stopwatch.Elapsed;
+		else
+			ts = _lastElapsed;
 		return string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00}", (int)ts.TotalMinutes, ts.Seconds);
 	}
 
@@ -1530,6 +1587,12 @@ internal sealed class RecoveryWizardView : Grid
 		Border focusPill = UiKit.MakeStatusBadge(focus.Title, "neutral");
 		focusPill.Margin = new Thickness(0, 0, 8, 4);
 		metaBadges.Children.Add(focusPill);
+		if (_selectedFocus == FocusMode.RecentlyGrowing || _selectedFocus == FocusMode.DeveloperFiles || _selectedFocus == FocusMode.AppManaged)
+		{
+			Border snapPill = UiKit.MakeStatusBadge("From your saved scan snapshot", "neutral");
+			snapPill.Margin = new Thickness(0, 0, 8, 4);
+			metaBadges.Children.Add(snapPill);
+		}
 		if (_isDemoMode)
 		{
 			Border demoPill = UiKit.MakeStatusBadge("Simulated sample data", "yellow");
@@ -1744,7 +1807,7 @@ internal sealed class RecoveryWizardView : Grid
 
 		Button reviewBtn = UiKit.MakeGhostButton("Review", "chevron-right", delegate
 		{
-			_selectedItem = item;
+			SelectItem(item);
 			ShowStep(4);
 		});
 		reviewBtn.Height = 30;
@@ -1754,14 +1817,14 @@ internal sealed class RecoveryWizardView : Grid
 		row.Child = g;
 		row.MouseLeftButtonUp += delegate
 		{
-			_selectedItem = item;
+			SelectItem(item);
 			ShowStep(4);
 		};
 		row.KeyDown += delegate(object sender, KeyEventArgs e)
 		{
 			if (e.Key == Key.Enter || e.Key == Key.Space)
 			{
-				_selectedItem = item;
+				SelectItem(item);
 				ShowStep(4);
 				e.Handled = true;
 			}
@@ -2112,12 +2175,13 @@ internal sealed class RecoveryWizardView : Grid
 		ActionResultState result = new ActionResultState();
 		result.HasAttempted = true;
 		result.AffectedPath = item.FullPath;
-		result.WasSimulated = _isDemoMode;
+		bool effectiveDemo = _isDemoMode || AppExecutionContext.IsSampleMode;
+		result.WasSimulated = effectiveDemo;
 
-		if (_isDemoMode)
+		if (effectiveDemo)
 		{
-			bool confirmed = CleanupConfirmationDialog.ShowConfirmation(_owner, req);
-			if (!confirmed)
+			bool simulated = CleanupConfirmationDialog.ShowSimulatedConfirmation(_owner, req);
+			if (!simulated)
 			{
 				result.WasCancelled = true;
 				result.Succeeded = false;
@@ -2145,6 +2209,7 @@ internal sealed class RecoveryWizardView : Grid
 		bool confirmedReal = false;
 		bool allowedAfter = false;
 		bool recycled = false;
+		bool recycleCancelled = false;
 		string failureMsg = string.Empty;
 
 		try
@@ -2167,8 +2232,13 @@ internal sealed class RecoveryWizardView : Grid
 				delegate
 				{
 					AppServices.RecycleDirectory(item.FullPath);
-					recycled = true;
+					recycled = !Directory.Exists(item.FullPath);
 				});
+		}
+		catch (OperationCanceledException)
+		{
+			recycleCancelled = true;
+			recycled = false;
 		}
 		catch (Exception ex)
 		{
@@ -2198,6 +2268,14 @@ internal sealed class RecoveryWizardView : Grid
 			result.Headline = "Blocked before recycling";
 			result.Explanation = "The folder changed eligibility while the dialog was open, so Storage Watch stopped safely.";
 			result.RestoreGuidance = "No files were moved.";
+		}
+		else if (recycleCancelled)
+		{
+			result.WasCancelled = true;
+			result.StatusTone = "info";
+			result.Headline = "Cancelled — nothing was changed";
+			result.Explanation = "You cancelled the Windows Recycle Bin prompt. The folder is still on disk.";
+			result.RestoreGuidance = "No restoration is needed.";
 		}
 		else if (recycled)
 		{
@@ -2394,14 +2472,19 @@ internal sealed class RecoveryWizardView : Grid
 		CleanupDialogRequest req = new CleanupDialogRequest();
 		req.FullPath = item.FullPath;
 		req.MeasuredSizeText = Analysis.Format(item.SizeBytes);
-		req.MeasuredTimestampText = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+		req.MeasuredTimestampText = (_report != null && _report.LastScanUtc.HasValue)
+			? _report.LastScanUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+			: "Unknown";
 		req.ItemCountText = item.ItemCount > 0 ? item.ItemCount.ToString("N0", CultureInfo.InvariantCulture) : "\u2014";
 		req.Classification = item.ClassificationLabel;
 		req.Ecosystem = item.Ecosystem;
 		req.Impact = item.RemovalImpact;
 		req.Restoration = item.RecoveryRequirements;
 		req.RequiresInternet = item.RequiresInternet;
-		req.WarningNote = item.WarningNote;
+		const string permanentDeleteWarning = "If Windows offers permanent deletion instead of Recycle Bin, choose Cancel to keep your files.";
+		req.WarningNote = string.IsNullOrEmpty(item.WarningNote)
+			? permanentDeleteWarning
+			: (item.WarningNote + " " + permanentDeleteWarning);
 		req.IsSimulatedTutorialExample = _isDemoMode;
 		return req;
 	}
@@ -2454,6 +2537,30 @@ internal sealed class RecoveryWizardView : Grid
 		_findings = BuildFindingsFromReportInternal(report, _selectedFocus, GetSelectedLocationPath());
 	}
 
+	private static bool RowMatchesRoot(ReportFolderRow row, string filterRoot)
+	{
+		if (string.IsNullOrEmpty(filterRoot))
+			return true;
+		bool match = string.Equals(row.Path.TrimEnd('\\'), filterRoot, StringComparison.OrdinalIgnoreCase)
+			|| Policy.Inside(row.Path, filterRoot);
+		if (!match && filterRoot.Length == 2 && filterRoot[1] == ':')
+			match = string.Equals(row.DriveRoot, filterRoot, StringComparison.OrdinalIgnoreCase);
+		return match;
+	}
+
+	private static bool PathMatchesRoot(string fullPath, string driveRoot, string filterRoot)
+	{
+		if (string.IsNullOrEmpty(filterRoot))
+			return true;
+		if (string.IsNullOrEmpty(fullPath))
+			return false;
+		bool match = string.Equals(fullPath.TrimEnd('\\'), filterRoot, StringComparison.OrdinalIgnoreCase)
+			|| Policy.Inside(fullPath, filterRoot);
+		if (!match && filterRoot.Length == 2 && filterRoot[1] == ':')
+			match = string.Equals(driveRoot, filterRoot, StringComparison.OrdinalIgnoreCase);
+		return match;
+	}
+
 	private List<FindingItem> BuildFindingsFromReportInternal(ReportDataset report, FocusMode mode, string locationPath)
 	{
 		List<FindingItem> items = new List<FindingItem>();
@@ -2467,15 +2574,8 @@ internal sealed class RecoveryWizardView : Grid
 			if (row == null || row.Removed || string.IsNullOrEmpty(row.Path))
 				continue;
 
-			if (!string.IsNullOrEmpty(filterRoot))
-			{
-				bool match = string.Equals(row.Path.TrimEnd('\\'), filterRoot, StringComparison.OrdinalIgnoreCase)
-					|| Policy.Inside(row.Path, filterRoot);
-				if (!match && filterRoot.Length == 2 && filterRoot[1] == ':')
-					match = string.Equals(row.DriveRoot, filterRoot, StringComparison.OrdinalIgnoreCase);
-				if (!match)
-					continue;
-			}
+			if (!RowMatchesRoot(row, filterRoot))
+				continue;
 
 			FindingItem fi = MapReportRowToFinding(row);
 			if (mode == FocusMode.DeveloperFiles && fi.Category != FindingCategory.GeneratedProjectFiles && fi.Category != FindingCategory.AppManagedStorage)
@@ -2488,24 +2588,27 @@ internal sealed class RecoveryWizardView : Grid
 			items.Add(fi);
 		}
 
-		// If a strict focus filter matched nothing on this drive, fall back to all items in scope so the user still sees honest context.
+		// If a strict focus filter matched nothing on this drive/folder, fall back strictly within filterRoot (never leak other drives).
 		if (items.Count == 0 && report.Rows.Count > 0 && mode != FocusMode.DuplicateFiles)
 		{
 			for (int i = 0; i < report.Rows.Count; i++)
 			{
 				ReportFolderRow row = report.Rows[i];
-				if (row != null && !row.Removed && !string.IsNullOrEmpty(row.Path))
+				if (row != null && !row.Removed && !string.IsNullOrEmpty(row.Path) && RowMatchesRoot(row, filterRoot))
 					items.Add(MapReportRowToFinding(row));
 			}
 		}
 
-		// Include sample duplicate entries in Demo Mode so Step 4 showcases all 5 categories cleanly.
+		// Include sample duplicate entries in Demo Mode only when they belong to the selected scope.
 		if (_isDemoMode && (mode == FocusMode.DuplicateFiles || mode == FocusMode.LargestItems))
 		{
 			DemoEnvironment demo = DemoDataProvider.Create();
 			List<FindingItem> dupItems = BuildFindingsFromDuplicates(demo.Duplicates);
 			for (int i = 0; i < dupItems.Count; i++)
-				items.Add(dupItems[i]);
+			{
+				if (PathMatchesRoot(dupItems[i].FullPath, dupItems[i].DriveRoot, filterRoot))
+					items.Add(dupItems[i]);
+			}
 		}
 
 		return items.OrderByDescending(f => f.SizeBytes).ToList();
