@@ -2,23 +2,33 @@
 
 All notable changes to Storage Watch are documented in this file.
 
-## [2.0.0] - Unreleased (In Progress)
-
-Engineering upgrade focused on maintainability, diagnostics, safety documentation, and open-source repository standards.
+## [3.0.0-rc.1] — Unreleased
 
 ### Added
+- Complete brand identity and design system (`docs/design-system/`), including editable SVG logo variants, multi-resolution `StorageWatch.ico` (16–256 px), theme-aware tray icons, `logo-geometry.json`, machine-readable `tokens.json`, and GitHub social preview.
+- Bundled static **Geist** and **Geist Mono** fonts (loaded privately from `fonts/` without global OS installation) plus 61 local **Lucide** vector icons.
+- Native WPF presentation layer compiled with inbox .NET Framework 4.8 `csc.exe` (zero external runtime or NuGet dependencies).
+- Carbon Dark (`#191A1D`) and Porcelain Light (`#F7F8F6`) themes with **Follow system** synchronization, Windows High Contrast adaptation, and reduced-motion support.
+- Custom native `WindowChrome` shell with approved logo, global search palette (`Ctrl+K`), notification indicator, collapsible navigation rail (`80px` / `224px`), keyboard shortcuts, and opt-in system tray bridge.
+- Redesigned screens: **Overview**, **Storage Explorer** (with squarified treemap & details drawer), **Analytics** (with historical trend chart, forecast dashed line, demo preview, and accessible data table), **Developer Storage** (expandable ecosystem groups), **Duplicate Finder** (opt-in SHA-256), **Cleanup Center** (custom accessible Recycle Bin confirmation dialog), **History** (snapshot comparison), **Settings** (9 grouped sections with visual theme swatches), and **Help & Tutorials**.
+- 5-step first-launch pastel gradient onboarding wizard and dismissible upgrade welcome banner for existing v2.0.0 users.
+- Interactive spotlight tutorial engine with a 10-step main guided tour (using isolated simulated cleanup confirmation and reversible theme preview) and 8 contextual replayable mini-tours.
+- 20 searchable offline help articles, keyboard shortcuts reference, privacy commitments, release history, and third-party notices.
+- 85 new automated v3.0 checks in `tests/V3Tests.cs` (total **234 passing checks**).
 
-- Open-source repository templates and policies: bug report and feature request issue templates, pull request template, Dependabot configuration for `github-actions`, and `CODE_OF_CONDUCT.md`.
-- Security and operations documentation: [docs/security-model.md](docs/security-model.md) and [docs/troubleshooting.md](docs/troubleshooting.md).
-- This changelog.
+### Preserved
+- All 7 core storage engine files (`Analysis.cs`, `DevIntel.cs`, `Duplicates.cs`, `History.cs`, `Policy.cs`, `Scan.cs`, `Settings.cs`), `/check` scheduled task contract, `Local\StorageWatchReport` mutex, portable `StorageWatch.portable` mode, `cleanup-roots.txt` allowlist, `monitored-drives.txt`, and `folders.tsv` / `history-free.tsv` formats.
+- Read-only default scanning, Recycle-Bin-only cleanup, TOCTOU eligibility revalidation, and CSV formula-injection neutralization.
 
-## [1.0.0] - Initial public release
+### Changed
+- `Settings.cs` extended backward-compatibly with v3 presentation, onboarding, and tutorial keys; existing v2.0.0 `DarkMode=true` automatically migrates to `ThemeMode=Dark`.
+- `benchmarks\run-benchmark.ps1` updated to include `src\Settings.cs`.
+- `scripts\package-release.ps1` updated to bundle `fonts\`, `brand\`, `LUCIDE-LICENSE.txt`, and `user-guide.md`.
 
-### Added
+## [2.0.0]
 
-- Local, read-only Windows disk monitor built with .NET Framework 4.8 and Windows PowerShell 5.1 (no NuGet packages or background service).
-- Fixed-drive scanner reporting top-level folders, recognized project dependency/build folders (`node_modules`, `.next`, `target`), cache entries (review-only), and other subfolders of at least 100 MiB.
-- Report comparison showing **Largest increases** and **Newly listed paths** between scans, plus free-space history (up to 90 samples).
-- Optional daily check via Windows Task Scheduler (`schedule.ps1`) launching with `/check`, limited privileges, and 7-day scan/notification intervals when free space falls below 15%.
-- Opt-in cleanup requiring explicit allow-listing in `%LOCALAPPDATA%\StorageWatch\Reports\cleanup-roots.txt`, manifest verification (`package.json` or `Cargo.toml`), explicit confirmation (default **No**), and post-confirmation revalidation before sending folders to the Windows Recycle Bin.
-- Automated build and fixture test suite (`build.ps1 -Test`) and GitHub Actions workflow (`windows-2022`) building with warnings treated as errors.
+- Added WinForms dashboard, folder analyzer (`Inspector`), squarified treemap, free-space trend chart, OLS forecasting, developer artifact intelligence (`DevIntel`), opt-in SHA-256 duplicate finder, settings dialog, portable mode, and 149 automated checks.
+
+## [1.0.0]
+
+- Initial local Windows disk usage watcher with scheduled `/check` reporting and Recycle-Bin-only allowlisted cleanup.

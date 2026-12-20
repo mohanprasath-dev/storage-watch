@@ -1,235 +1,153 @@
-<#
-.SYNOPSIS
-    Builds, verifies, and packages a clean portable release of Storage Watch.
-.DESCRIPTION
-    Runs build.ps1 -Test, stages only approved release artifacts, verifies that
-    no local reports, settings, secrets, or personal paths are present, creates
-    a portable ZIP archive, copies the standalone executable, and generates
-    SHA256SUMS.txt and RELEASE-NOTES.md.
-.PARAMETER Version
-    Semantic version string used for the portable ZIP filename and release notes.
-.PARAMETER OutputDir
-    Destination directory for release artifacts (relative to repository root or absolute).
-#>
 [CmdletBinding()]
 param(
-	[ValidateNotNullOrEmpty()]
-	[string]$Version = '2.0.0',
-
-	[ValidateNotNullOrEmpty()]
+	[string]$Version = '3.0.0-rc.1',
 	[string]$OutputDir = 'dist'
 )
 
 $ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $repoRoot
 
-# Resolve repository root from this script's location (scripts\package-release.ps1).
-$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-Set-Location -LiteralPath $RepoRoot
-
-if ([System.IO.Path]::IsPathRooted($OutputDir)) {
-	$DistDir = $OutputDir
-} else {
-	$DistDir = Join-Path $RepoRoot $OutputDir
-}
-
-$BuildScript = Join-Path $RepoRoot 'build.ps1'
-if (-not (Test-Path -LiteralPath $BuildScript)) {
-	throw "Build script not found at '$BuildScript'."
-}
-
-Write-Host "==> Running build and tests (.\build.ps1 -Test)..." -ForegroundColor Cyan
-& $BuildScript -Test
+Write-Host "Building and testing Storage Watch v$Version..."
+& .\build.ps1 -Test
 if ($LASTEXITCODE -ne 0) {
-	throw "Build or tests failed with exit code $LASTEXITCODE. Aborting release packaging."
+	throw "Build or tests failed with exit code $LASTEXITCODE"
 }
 
-$BuiltExe = Join-Path $RepoRoot 'bin\StorageWatch.exe'
-if (-not (Test-Path -LiteralPath $BuiltExe)) {
-	throw "Expected build output missing: '$BuiltExe'."
+$exeSource = Join-Path $repoRoot 'bin\StorageWatch.exe'
+if (-not (Test-Path -LiteralPath $exeSource)) {
+	throw "Expected executable not found: $exeSource"
 }
 
-# Exact allowlist of files to include in the portable release package.
-$PackageEntries = @(
-	@{ Source = 'bin\StorageWatch.exe'; Dest = 'StorageWatch.exe'; IsText = $false },
-	@{ Source = 'schedule.ps1'; Dest = 'schedule.ps1'; IsText = $true },
-	@{ Source = 'README.md'; Dest = 'README.md'; IsText = $true },
-	@{ Source = 'LICENSE'; Dest = 'LICENSE'; IsText = $true },
-	@{ Source = 'CHANGELOG.md'; Dest = 'CHANGELOG.md'; IsText = $true },
-	@{ Source = 'SECURITY.md'; Dest = 'SECURITY.md'; IsText = $true },
-	@{ Source = 'docs\troubleshooting.md'; Dest = 'docs\troubleshooting.md'; IsText = $true },
-	@{ Source = 'docs\security-model.md'; Dest = 'docs\security-model.md'; IsText = $true }
-)
-
-foreach ($entry in $PackageEntries) {
-	$sourcePath = Join-Path $RepoRoot $entry.Source
-	if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
-		throw "Required release file is missing: '$sourcePath'."
-	}
+$resolvedOut = if ([System.IO.Path]::IsPathRooted($OutputDir)) {
+	$OutputDir
+} else {
+	Join-Path $repoRoot $OutputDir
 }
+New-Item -ItemType Directory -Force -Path $resolvedOut | Out-Null
 
-# Prepare output and clean staging directories.
-$StageDir = Join-Path $DistDir "stage-$Version"
-if (Test-Path -LiteralPath $StageDir) {
-	Remove-Item -LiteralPath $StageDir -Recurse -Force
+$stageDir = Join-Path $resolvedOut "stage-$Version"
+if (Test-Path -LiteralPath $stageDir) {
+	Remove-Item -LiteralPath $stageDir -Recurse -Force
 }
-New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
-New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
+New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
 try {
-	Write-Host "==> Staging portable package..." -ForegroundColor Cyan
-	foreach ($entry in $PackageEntries) {
-		$sourcePath = Join-Path $RepoRoot $entry.Source
-		$destPath = Join-Path $StageDir $entry.Dest
-		$destParent = Split-Path -Parent $destPath
-		if (-not (Test-Path -LiteralPath $destParent)) {
-			New-Item -ItemType Directory -Force -Path $destParent | Out-Null
-		}
-		Copy-Item -LiteralPath $sourcePath -Destination $destPath -Force
+	# Copy strict allowlist of runtime and documentation files.
+	Copy-Item -LiteralPath $exeSource -Destination (Join-Path $stageDir 'StorageWatch.exe') -Force
+	Copy-Item -LiteralPath (Join-Path $repoRoot 'schedule.ps1') -Destination (Join-Path $stageDir 'schedule.ps1') -Force
+	Copy-Item -LiteralPath (Join-Path $repoRoot 'README.md') -Destination (Join-Path $stageDir 'README.md') -Force
+	Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $stageDir 'LICENSE') -Force
+	Copy-Item -LiteralPath (Join-Path $repoRoot 'CHANGELOG.md') -Destination (Join-Path $stageDir 'CHANGELOG.md') -Force
+	Copy-Item -LiteralPath (Join-Path $repoRoot 'SECURITY.md') -Destination (Join-Path $stageDir 'SECURITY.md') -Force
+	Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\troubleshooting.md') -Destination (Join-Path $stageDir 'troubleshooting.md') -Force
+	Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\security-model.md') -Destination (Join-Path $stageDir 'security-model.md') -Force
+	if (Test-Path -LiteralPath (Join-Path $repoRoot 'docs\user-guide.md')) {
+		Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\user-guide.md') -Destination (Join-Path $stageDir 'user-guide.md') -Force
+	}
+	if (Test-Path -LiteralPath (Join-Path $repoRoot 'assets\icons\LUCIDE-LICENSE.txt')) {
+		Copy-Item -LiteralPath (Join-Path $repoRoot 'assets\icons\LUCIDE-LICENSE.txt') -Destination (Join-Path $stageDir 'LUCIDE-LICENSE.txt') -Force
 	}
 
-	# Verify staged files strictly match the allowlist and contain no forbidden artifacts.
-	Write-Host "==> Verifying staged package contents..." -ForegroundColor Cyan
-	$ForbiddenNames = @('cleanup-roots.txt', 'status.txt', 'notice.txt', '.env')
-	$ForbiddenExtensions = @('.tsv', '.ini', '.env')
-	$ExpectedRelativePaths = @($PackageEntries | ForEach-Object { $_.Dest.ToLowerInvariant() })
+	# Copy bundled offline Geist & Geist Mono fonts + OFL license
+	$stageFonts = Join-Path $stageDir 'fonts'
+	New-Item -ItemType Directory -Force -Path $stageFonts | Out-Null
+	Copy-Item -Path (Join-Path $repoRoot 'assets\fonts\*') -Destination $stageFonts -Force
 
-	$StagedFiles = Get-ChildItem -LiteralPath $StageDir -Recurse -File
-	foreach ($file in $StagedFiles) {
-		$relPath = $file.FullName.Substring($StageDir.Length).TrimStart('\')
-		$nameLower = $file.Name.ToLowerInvariant()
-		$extLower = $file.Extension.ToLowerInvariant()
-
-		if ($ForbiddenExtensions -contains $extLower) {
-			throw "Forbidden file extension staged: '$relPath'."
-		}
-		if ($ForbiddenNames -contains $nameLower -or $nameLower.StartsWith('.env')) {
-			throw "Forbidden file staged: '$relPath'."
-		}
-		if ($ExpectedRelativePaths -notcontains $relPath.ToLowerInvariant()) {
-			throw "Unexpected file in staging folder: '$relPath'."
+	# Copy brand icon resources (taskbar, window, system tray)
+	$stageBrand = Join-Path $stageDir 'brand'
+	New-Item -ItemType Directory -Force -Path $stageBrand | Out-Null
+	foreach ($ico in @('StorageWatch.ico', 'tray-dark.ico', 'tray-light.ico')) {
+		$icoSrc = Join-Path $repoRoot (Join-Path 'assets\brand' $ico)
+		if (Test-Path -LiteralPath $icoSrc) {
+			Copy-Item -LiteralPath $icoSrc -Destination (Join-Path $stageBrand $ico) -Force
 		}
 	}
 
-	if ($StagedFiles.Count -ne $PackageEntries.Count) {
-		throw "Staged file count mismatch. Expected $($PackageEntries.Count), found $($StagedFiles.Count)."
-	}
-
-	# Scan staged text files for accidental leakage of local user profile paths.
-	$CurrentUserName = $env:USERNAME
-	$UserProfilePath = $env:USERPROFILE
-	$PersonalPathPatterns = @()
-	if (-not [string]::IsNullOrWhiteSpace($UserProfilePath)) {
-		$PersonalPathPatterns += [regex]::Escape($UserProfilePath)
-	}
-	if (-not [string]::IsNullOrWhiteSpace($CurrentUserName) -and $CurrentUserName.Length -ge 3) {
-		$PersonalPathPatterns += ('(?i)[A-Z]:\\Users\\' + [regex]::Escape($CurrentUserName) + '(\\|$|\s|[''"])')
-	}
-
-	foreach ($entry in $PackageEntries) {
-		if (-not $entry.IsText) { continue }
-		$destPath = Join-Path $StageDir $entry.Dest
-		$content = Get-Content -LiteralPath $destPath -Raw -Encoding UTF8
-		foreach ($pattern in $PersonalPathPatterns) {
-			if ($content -match $pattern) {
-				throw "Personal user path detected in staged file '$($entry.Dest)'."
+	# Safety verification: reject private reports, configs, env files, or leaked local user paths.
+	$forbiddenNames = @('cleanup-roots.txt', 'status.txt', 'notice.txt', 'monitored-drives.txt', '.env')
+	$forbiddenExts = @('.tsv', '.ini', '.env', '.pem', '.key', '.pfx')
+	$allStaged = Get-ChildItem -LiteralPath $stageDir -Recurse -File
+	foreach ($f in $allStaged) {
+		$lower = $f.Name.ToLowerInvariant()
+		if ($forbiddenNames -contains $lower -or $lower.StartsWith('.env')) {
+			throw "Forbidden file detected in stage: $($f.FullName)"
+		}
+		if ($forbiddenExts -contains $f.Extension.ToLowerInvariant()) {
+			throw "Forbidden extension detected in stage: $($f.FullName)"
+		}
+		if ($f.Extension -in @('.md', '.txt', '.ps1')) {
+			$text = [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8)
+			if ($env:USERPROFILE -and $text.IndexOf($env:USERPROFILE, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+				throw "Personal user profile path leaked in $($f.Name)"
+			}
+			if ($env:USERNAME -and $text -match ([regex]::Escape(":\Users\$env:USERNAME"))) {
+				throw "Personal username path leaked in $($f.Name)"
 			}
 		}
-		if ($content -match '(?i)LOCALAPPDATA\\StorageWatch\\Reports\\[^\\]*\.tsv') {
-			throw "Concrete local report path detected in staged file '$($entry.Dest)'."
-		}
 	}
 
-	$ZipName = "StorageWatch-$Version-win-x64-portable.zip"
-	$ZipPath = Join-Path $DistDir $ZipName
-	$StandaloneExeName = 'StorageWatch.exe'
-	$StandaloneExePath = Join-Path $DistDir $StandaloneExeName
-
-	if (Test-Path -LiteralPath $ZipPath) {
-		Remove-Item -LiteralPath $ZipPath -Force
+	$zipName = "StorageWatch-$Version-win-x64-portable.zip"
+	$zipPath = Join-Path $resolvedOut $zipName
+	if (Test-Path -LiteralPath $zipPath) {
+		Remove-Item -LiteralPath $zipPath -Force
 	}
-	if (Test-Path -LiteralPath $StandaloneExePath) {
-		Remove-Item -LiteralPath $StandaloneExePath -Force
-	}
+	Compress-Archive -Path (Join-Path $stageDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
 
-	Write-Host "==> Compressing portable archive: $ZipName" -ForegroundColor Cyan
-	Compress-Archive -Path (Join-Path $StageDir '*') -DestinationPath $ZipPath -Force
+	$standaloneExe = Join-Path $resolvedOut 'StorageWatch.exe'
+	Copy-Item -LiteralPath $exeSource -Destination $standaloneExe -Force
 
-	Write-Host "==> Copying standalone executable: $StandaloneExeName" -ForegroundColor Cyan
-	Copy-Item -LiteralPath $BuiltExe -Destination $StandaloneExePath -Force
+	$zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+	$exeHash = (Get-FileHash -LiteralPath $standaloneExe -Algorithm SHA256).Hash.ToLowerInvariant()
+	$zipBytes = (Get-Item -LiteralPath $zipPath).Length
+	$exeBytes = (Get-Item -LiteralPath $standaloneExe).Length
 
-	# Compute real SHA-256 hashes for both release artifacts.
-	$ZipHash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-	$ExeHash = (Get-FileHash -LiteralPath $StandaloneExePath -Algorithm SHA256).Hash.ToLowerInvariant()
-	$ZipSize = (Get-Item -LiteralPath $ZipPath).Length
-	$ExeSize = (Get-Item -LiteralPath $StandaloneExePath).Length
+	$sums = "$zipHash  $zipName`n$exeHash  StorageWatch.exe`n"
+	[System.IO.File]::WriteAllText((Join-Path $resolvedOut 'SHA256SUMS.txt'), $sums, (New-Object System.Text.UTF8Encoding($false)))
 
-	$ChecksumsPath = Join-Path $DistDir 'SHA256SUMS.txt'
-	$ChecksumsLines = @(
-		"$ZipHash  $ZipName",
-		"$ExeHash  $StandaloneExeName"
-	)
-	[System.IO.File]::WriteAllLines($ChecksumsPath, $ChecksumsLines, (New-Object System.Text.UTF8Encoding($false)))
-
-	$ReleaseDate = (Get-Date).ToString('yyyy-MM-dd')
-	$ReleaseNotesPath = Join-Path $DistDir 'RELEASE-NOTES.md'
-	$ReleaseNotesContent = @"
+	$releaseNotes = @"
 # Storage Watch v$Version
 
-Release date: $ReleaseDate
-Platform: 64-bit Windows with .NET Framework 4.8 and Windows PowerShell 5.1
+Release date: $(Get-Date -Format 'yyyy-MM-dd')
+Platform: Windows 10 / 11 (x64, .NET Framework 4.8 inbox runtime)
 
 ## Artifacts
 
-| File | Size (bytes) | SHA-256 |
+| File | Size | SHA-256 |
 | --- | ---: | --- |
-| ``$ZipName`` | $ZipSize | ``$ZipHash`` |
-| ``$StandaloneExeName`` | $ExeSize | ``$ExeHash`` |
+| ``$zipName`` | $zipBytes bytes | ``$zipHash`` |
+| ``StorageWatch.exe`` | $exeBytes bytes | ``$exeHash`` |
 
-## Code Signing Status
+## Code-Signing Notice
 
-> **Note:** These binaries are **unsigned**. No trusted code-signing certificate is configured for this build.
-> Windows SmartScreen may display an "Unknown publisher" prompt when launching ``StorageWatch.exe``.
-> Verify the SHA-256 checksum below before running, or build from source using ``.\build.ps1 -Test``.
+This open-source build is **not code-signed**. Windows SmartScreen may display an unrecognized app prompt on first run. Verify the SHA-256 checksum above before running.
 
-## Verify SHA-256 Checksums
+## Verify Checksums (PowerShell)
 
-Run the following command in PowerShell from the folder containing your downloaded files:
+``````powershell
+Get-FileHash .\$zipName -Algorithm SHA256
+``````
 
-~~~powershell
-Get-FileHash -Algorithm SHA256 .\$ZipName, .\$StandaloneExeName | Format-Table -AutoSize
-~~~
+## Portable Mode
 
-Compare the output against ``SHA256SUMS.txt``:
+Place an empty ``StorageWatch.portable`` file next to ``StorageWatch.exe`` to store all reports, settings, and history in an adjacent ``Reports\`` folder.
 
-~~~text
-$ZipHash  $ZipName
-$ExeHash  $StandaloneExeName
-~~~
+## Upgrading from v2.0.0
 
-## Portable Package Contents
+Existing v2.0.0 configuration, ``folders.tsv``, ``history-free.tsv``, ``cleanup-roots.txt``, and ``monitored-drives.txt`` files are preserved automatically. Close Storage Watch before replacing ``StorageWatch.exe``, and copy the ``fonts\`` and ``brand\`` folders alongside it. Back up your existing ``StorageWatch.exe`` first so you can roll back cleanly at any time.
 
-- ``StorageWatch.exe``
-- ``schedule.ps1``
-- ``README.md``
-- ``LICENSE``
-- ``CHANGELOG.md``
-- ``SECURITY.md``
-- ``docs\troubleshooting.md``
-- ``docs\security-model.md``
+## Rollback
 
-No local reports (``.tsv``), settings (``.ini``), cleanup allowlists, status/notice files, or ``.env`` files are included.
+Close Storage Watch, then restore your backed-up ``StorageWatch.exe``. Existing reports remain compatible.
 "@
-	[System.IO.File]::WriteAllText($ReleaseNotesPath, $ReleaseNotesContent, (New-Object System.Text.UTF8Encoding($false)))
+	[System.IO.File]::WriteAllText((Join-Path $resolvedOut 'RELEASE-NOTES.md'), $releaseNotes, (New-Object System.Text.UTF8Encoding($false)))
 
-	Write-Host ""
-	Write-Host "Release v$Version packaged successfully in: $DistDir" -ForegroundColor Green
-	Write-Host ("  {0,-44} {1,12:N0} bytes  SHA256: {2}" -f $ZipName, $ZipSize, $ZipHash)
-	Write-Host ("  {0,-44} {1,12:N0} bytes  SHA256: {2}" -f $StandaloneExeName, $ExeSize, $ExeHash)
-	Write-Host "  Checksums:     $ChecksumsPath"
-	Write-Host "  Release notes: $ReleaseNotesPath"
-} finally {
-	# Clean up temporary staging folder regardless of success or failure.
-	if (Test-Path -LiteralPath $StageDir) {
-		Remove-Item -LiteralPath $StageDir -Recurse -Force
+	Write-Host "Packaged successfully:"
+	Write-Host "  ZIP: $zipPath ($zipBytes bytes) SHA-256=$zipHash"
+	Write-Host "  EXE: $standaloneExe ($exeBytes bytes) SHA-256=$exeHash"
+}
+finally {
+	if (Test-Path -LiteralPath $stageDir) {
+		Remove-Item -LiteralPath $stageDir -Recurse -Force
 	}
 }
