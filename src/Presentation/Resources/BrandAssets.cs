@@ -8,16 +8,16 @@ using System.Windows.Shapes;
 
 // Approved Storage Watch brand symbol vector geometry and logo variant builders.
 // Four rounded quadrants inside a 128x128 viewBox separated by a crisp cross negative space:
-// TL, BL, and BR follow smooth outer quarter-circle arcs; TR carries a sharp outer corner leaf accent.
+// TL, BL, and BR follow smooth outer quarter-circle arcs; TR carries a rounded inner arc.
 internal static class BrandAssets
 {
 	// Exact geometry from assets/brand/logo-geometry.json (0..128 viewBox, active bounds 19..109, gap 8).
-	// TL/BL/BR use smooth outer quarter-circle arcs; TR carries the signature teardrop/leaf accent.
+	// TL/BL/BR use smooth outer quarter-circle arcs; TR carries the signature inner arc.
 	private const string QuadrantTopLeft =
 		"M54,19A6,6 0 0 1 60,25V54A6,6 0 0 1 54,60H25A6,6 0 0 1 19,54A35,35 0 0 1 54,19Z";
 
 	private const string QuadrantTopRight =
-		"M93,19H104A5,5 0 0 1 109,24V35A25,25 0 0 1 84,60H74A6,6 0 0 1 68,54V44A25,25 0 0 1 93,19Z";
+		"M73,19H104A5,5 0 0 1 109,24V55A5,5 0 0 1 104,60H93A25,25 0 0 1 68,35V24A5,5 0 0 1 73,19Z";
 
 	private const string QuadrantBottomLeft =
 		"M25,68H54A6,6 0 0 1 60,74V103A6,6 0 0 1 54,109A35,35 0 0 1 19,74A6,6 0 0 1 25,68Z";
@@ -205,30 +205,25 @@ internal static class BrandAssets
 			}
 		}
 
-		// Clean procedural monochrome tray icon fallback
-		using (System.Drawing.Bitmap bmp = new System.Drawing.Bitmap(32, 32))
-		using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bmp))
+		// Render the same four quadrants when loose tray assets are unavailable.
+		EnsureGeometries();
+		DrawingVisual visual = new DrawingVisual();
+		using (DrawingContext dc = visual.RenderOpen())
 		{
-			g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-			g.Clear(System.Drawing.Color.Transparent);
-			System.Drawing.Color c = darkTaskbar
-				? System.Drawing.Color.FromArgb(245, 245, 243)
-				: System.Drawing.Color.FromArgb(25, 26, 29);
-			using (System.Drawing.SolidBrush b = new System.Drawing.SolidBrush(c))
-			{
-				g.FillEllipse(b, 2, 2, 28, 28);
-			}
-			using (System.Drawing.SolidBrush b = new System.Drawing.SolidBrush(System.Drawing.Color.Transparent))
-			{
-				g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-				g.FillRectangle(b, 14, 0, 4, 32);
-				g.FillRectangle(b, 0, 14, 32, 4);
-			}
-			using (System.Drawing.SolidBrush b = new System.Drawing.SolidBrush(c))
-			{
-				g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceOver;
-				g.FillRectangle(b, 22, 2, 8, 8);
-			}
+			Brush fill = DesignTokens.BrushFromHex(darkTaskbar ? "#F5F5F3" : DesignTokens.CarbonBlackHex);
+			dc.PushTransform(new MatrixTransform(0.3, 0, 0, 0.3, -3.2, -3.2));
+			foreach (Geometry quadrant in new[] { _tl, _tr, _bl, _br })
+				dc.DrawGeometry(fill, null, quadrant);
+			dc.Pop();
+		}
+		RenderTargetBitmap frame = new RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32);
+		frame.Render(visual);
+		using (System.Drawing.Bitmap bmp = new System.Drawing.Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+		{
+			System.Drawing.Imaging.BitmapData bits = bmp.LockBits(new System.Drawing.Rectangle(0, 0, 32, 32),
+				System.Drawing.Imaging.ImageLockMode.WriteOnly, bmp.PixelFormat);
+			try { frame.CopyPixels(Int32Rect.Empty, bits.Scan0, bits.Stride * 32, bits.Stride); }
+			finally { bmp.UnlockBits(bits); }
 			IntPtr hIcon = bmp.GetHicon();
 			try
 			{

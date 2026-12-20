@@ -32,17 +32,17 @@ Single source of truth: [`assets/brand/logo-geometry.json`](../../assets/brand/l
 - **Quadrant footprint:** `41 × 41` units each
 - **Outer corner radii (TL, BL, BR):** `35` units (full C¹-tangent quarter-circle arcs)
 - **Inner cross corner radii:** `6` units
-- **Top-right (TR) teardrop/leaf accent:** Top-right tip radius `5` units (sharp, pointing up-right), top-left and bottom-right radii `25` units, inner bottom-left radius `6` units. This directional sector evokes a chart segment, compass needle, and growth indicator.
+- **Top-right (TR):** The lower-left radius is `25` units. The other three corners use `5` units.
 - **Optical area balance:**
   - `TL`, `BL`, `BR`: **1,394.94 px²** each
-  - `TR` (teardrop/leaf): **1,399.66 px²** (**0.34%** area delta — balanced across all four quadrants)
+  - `TR` (inner arc): **1,530.78 px²**
 
 ### Pastel Quadrant Arrangement
 
 | Quadrant | Position | Token | Hex | Product Meaning |
 | --- | --- | --- | --- | --- |
 | `TL` | Top left | Powder Blue | `#D6E5F5` | Capacity |
-| `TR` | Top right (teardrop/leaf) | Soft Sage | `#DFECD6` | Available space |
+| `TR` | Top right (inner arc) | Soft Sage | `#DFECD6` | Available space |
 | `BL` | Bottom left | Butter Yellow | `#FFF1BC` | Used space |
 | `BR` | Bottom right | Mist Lavender | `#E9DDF5` | Growth / delta |
 
@@ -74,8 +74,8 @@ Single source of truth: [`assets/brand/logo-geometry.json`](../../assets/brand/l
 | `tray-light.svg` | SVG (`24 × 24`, transparent) | Compact high-contrast Carbon mark for light Windows taskbar |
 | `tray-dark.svg` | SVG (`24 × 24`, transparent) | Compact high-contrast `#F5F5F3` mark for dark Windows taskbar |
 | `StorageWatch.ico` | ICO (9 PNG frames: `16..256 px`) | Windows executable, shortcut, taskbar, and Alt-Tab icon |
-| `tray-dark.ico` | ICO (5 PNG frames: `16..48 px`) | System tray icon for Windows dark taskbar |
-| `tray-light.ico` | ICO (5 PNG frames: `16..48 px`) | System tray icon for Windows light taskbar |
+| `tray-dark.ico` | ICO (7 PNG frames: `16..64 px`) | System tray icon for Windows dark taskbar |
+| `tray-light.ico` | ICO (7 PNG frames: `16..64 px`) | System tray icon for Windows light taskbar |
 | `logo-geometry.json` | JSON (`0..128` + `0..24`) | Exact vector path `d` strings for WPF `Geometry.Parse()` |
 | `social-preview.svg` | SVG (`1280 × 640`) | Editable GitHub repository social preview master |
 | `social-preview.png` | PNG (`1280 × 640`) | Rasterized social preview rendered with bundled Geist fonts |
@@ -91,7 +91,7 @@ Single source of truth: [`assets/brand/logo-geometry.json`](../../assets/brand/l
 - Swap `tray-dark.ico` and `tray-light.ico` dynamically based on the Windows taskbar theme registry setting (`SystemUsesLightTheme`).
 
 ### Don't
-- Do **not** rotate, mirror, or flip the mark — the sharp teardrop tip must always point **up-right (northeast)**.
+- Do **not** rotate, mirror, or flip the mark — the inward curve belongs in the top-right quadrant.
 - Do **not** alter the cross gap width, quadrant radii, or individual pastel quadrant positions.
 - Do **not** add drop shadows, outer glows, gradients, or outlines around the standalone symbol.
 - Do **not** place the white monochrome `logo-dark.svg` or bare pastel `logo-pastel.svg` directly on pure white `#FFFFFF` backgrounds.

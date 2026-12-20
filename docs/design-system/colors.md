@@ -23,7 +23,7 @@ The four pastel hues mirror the four quadrants of the Storage Watch emblem. They
 | Token | Name | Hex | Role | Primary Text Contrast (`#191A1D`) | WCAG Grade |
 | --- | --- | --- | --- | --- | --- |
 | `powderBlue` | Powder Blue | `#D6E5F5` | Capacity (`TL`) | **13.58:1** | AAA |
-| `softSage` | Soft Sage | `#DFECD6` | Available (`TR` teardrop) | **14.17:1** | AAA |
+| `softSage` | Soft Sage | `#DFECD6` | Available (`TR` curve) | **14.17:1** | AAA |
 | `butterYellow` | Butter Yellow | `#FFF1BC` | Used (`BL`) | **15.38:1** | AAA |
 | `mistLavender` | Mist Lavender | `#E9DDF5` | Growth / Delta (`BR`) | **13.36:1** | AAA |
 
