@@ -22,20 +22,40 @@ test.describe('Storage Watch website E2E', () => {
 		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 	});
 
+	test('simulator controls cannot accept clicks before hydration', async ({ browser }) => {
+		const page = await browser.newPage({ javaScriptEnabled: false });
+		try {
+			await page.goto('');
+			const demo = page.locator('#demo');
+			await expect(demo).toHaveAttribute('data-hydrated', 'false');
+			await expect(demo.locator('button', { hasText: 'Scan now' })).toBeDisabled();
+		} finally {
+			await page.close();
+		}
+	});
+
 	test('simulator scan, cancel, modal focus trap, escape restore, cleanup, and reset', async ({
 		page,
 	}) => {
+		const start = new Date('2026-01-01T12:00:00Z');
+		await page.clock.install({ time: start });
 		await page.goto('');
 		const demo = page.locator('#demo');
 		await demo.scrollIntoViewIfNeeded();
+		await expect(demo).toHaveAttribute('data-hydrated', 'true');
 		await expect(demo.getByText('1,000 GiB')).toBeVisible();
 
-		// Scan start and cancel (verify branded loader renders live during active scan)
+		// Freeze browser time after hydration so CI scheduling cannot finish the scan early.
+		await page.clock.pauseAt(new Date(start.getTime() + 60_000));
 		await demo.getByRole('button', { name: 'Scan now' }).click();
+		await page.clock.runFor(200);
 		await expect(demo.getByRole('button', { name: /Cancel scan/i })).toBeVisible();
 		await expect(demo.locator('[data-brand-loader]')).toBeVisible();
 		await demo.getByRole('button', { name: /Cancel scan/i }).click();
+		await page.clock.runFor(2000);
 		await expect(demo.getByText(/Sample scan cancelled/i)).toBeVisible();
+		await expect(demo.locator('[data-brand-loader]')).toHaveCount(0);
+		await page.clock.resume();
 
 		// Open cleanup review modal and verify focus trap + Escape restoration
 		await demo.locator('aside').getByRole('tab', { name: /Review cleanup/i }).click();

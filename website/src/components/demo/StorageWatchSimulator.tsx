@@ -56,6 +56,12 @@ function StorageWatchSimulatorInner() {
 	const [selectedDriveId, setSelectedDriveId] = useState<'C' | 'D'>('D');
 	const [breadcrumbIds, setBreadcrumbIds] = useState<string[]>([]);
 
+	// Hydration readiness marker so interactive controls never silently drop early clicks
+	const [isHydrated, setIsHydrated] = useState(false);
+	useEffect(() => {
+		setIsHydrated(true);
+	}, []);
+
 	// Scan simulation state
 	const [isScanning, setIsScanning] = useState(false);
 	const [scanProgress, setScanProgress] = useState(0);
@@ -213,7 +219,7 @@ function StorageWatchSimulatorInner() {
 		.join(' ');
 
 	return (
-		<section id="demo" className="sw-section">
+		<section id="demo" className="sw-section" data-hydrated={isHydrated ? 'true' : 'false'}>
 			<div className="sw-container">
 				<div className="mx-auto max-w-2xl text-center mb-10 md:mb-12">
 					<p className="m-0 font-mono text-xs uppercase tracking-[0.08em] text-[var(--text-muted)] mb-3">
@@ -231,7 +237,11 @@ function StorageWatchSimulatorInner() {
 				</div>
 
 				{/* Simulator Window Frame */}
-				<div className="rounded-[24px] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-window)] overflow-hidden">
+				<div
+					inert={!isHydrated}
+					aria-busy={!isHydrated}
+					className="rounded-[24px] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-window)] overflow-hidden"
+				>
 					{/* Top Window Chrome */}
 					<div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-default)] bg-[var(--bg-secondary)] px-4 py-3">
 						<div className="flex items-center gap-2.5 min-w-0">
@@ -253,6 +263,7 @@ function StorageWatchSimulatorInner() {
 							{!isScanning ? (
 								<button
 									type="button"
+									disabled={!isHydrated}
 									onClick={startScan}
 									className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] px-3 py-1.5 text-xs font-medium border-0 cursor-pointer"
 								>
