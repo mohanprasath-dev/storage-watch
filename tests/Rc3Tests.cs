@@ -192,8 +192,8 @@ internal static class Rc3Tests
 
 	private static void TestVersionConsistency()
 	{
-		Check(AppServices.AppDisplayVersion == "3.0.0-rc.3", "AppServices.AppDisplayVersion reports 3.0.0-rc.3");
-		Check(HelpContent.GetDisplayVersion() == "3.0.0-rc.3", "HelpContent.GetDisplayVersion reports 3.0.0-rc.3");
+		Check(AppServices.AppDisplayVersion == "3.0.0", "AppServices.AppDisplayVersion reports 3.0.0");
+		Check(HelpContent.GetDisplayVersion() == "3.0.0", "HelpContent.GetDisplayVersion reports 3.0.0");
 
 		// Defense-in-depth checks from Wave 4 review
 		string neg = AppServices.FormatSignedBytes(long.MinValue);

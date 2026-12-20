@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-	[string]$Version = '3.0.0-rc.3',
+	[string]$Version = '3.0.0',
 	[string]$OutputDir = 'dist'
 )
 
@@ -144,12 +144,21 @@ try {
 Release date: $(Get-Date -Format 'yyyy-MM-dd')
 Platform: Windows 10 / 11 (x64, .NET Framework 4.8 inbox runtime)
 
-## Artifacts
+## Install on Windows 10 or 11 (x64)
+
+1. Download [StorageWatch-$Version-win-x64-portable.zip](https://github.com/mohanprasath-dev/storage-watch/releases/download/v$Version/StorageWatch-$Version-win-x64-portable.zip). Choose the application ZIP under **Assets**. The source archives are for developers.
+2. Right-click the ZIP, choose **Extract All**, and pick a permanent folder you can write to. Keep the whole folder together, including ``fonts``, ``brand`` and ``schedule.ps1``.
+3. Open the extracted folder and double-click **StorageWatch.exe**. No setup wizard or administrator access is required. The app uses .NET Framework 4.8. The build is unsigned, so Windows may show a warning. Check the ZIP against the published SHA-256 checksum before running it.
+4. Choose **Try with sample data** for a walkthrough or **Get started** to choose a theme, drives and alerts. Review privacy, then choose **Start my first scan**. To schedule checks, enable them in **Settings > Monitoring**. Onboarding only saves a preference.
+
+By default, reports and settings live in ``%LOCALAPPDATA%\StorageWatch\Reports``. For folder-local storage, create an empty ``StorageWatch.portable`` file beside the EXE before first launch. Keep the folder in place if you enable monitoring.
+
+## Download and extracted executable
 
 | File | Size | SHA-256 |
 | --- | ---: | --- |
 | ``$zipName`` | $zipBytes bytes | ``$zipHash`` |
-| ``StorageWatch.exe`` | $exeBytes bytes | ``$exeHash`` |
+| ``StorageWatch.exe`` (inside ZIP) | $exeBytes bytes | ``$exeHash`` |
 
 ## Code-Signing Notice
 
@@ -160,10 +169,6 @@ This open-source build is **not code-signed**. Windows SmartScreen may display a
 ``````powershell
 Get-FileHash .\$zipName -Algorithm SHA256
 ``````
-
-## Portable Mode
-
-Place an empty ``StorageWatch.portable`` file next to ``StorageWatch.exe`` to store all reports, settings, and history in an adjacent ``Reports\`` folder.
 
 ## Upgrading from v2.0.0
 

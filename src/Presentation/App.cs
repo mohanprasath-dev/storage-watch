@@ -12,7 +12,7 @@ using System.Windows.Media;
 [assembly: AssemblyProduct("Storage Watch")]
 [assembly: AssemblyVersion("3.0.0.0")]
 [assembly: AssemblyFileVersion("3.0.0.0")]
-[assembly: AssemblyInformationalVersion("3.0.0-rc.3")]
+[assembly: AssemblyInformationalVersion("3.0.0")]
 
 // Entry point for Storage Watch v3.0.
 // Preserves the exact /check scheduled task contract from v2.0.0 with zero destructive behavior.

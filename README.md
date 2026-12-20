@@ -10,6 +10,15 @@ Storage Watch is a free, open-source, offline-first Windows desktop application 
 
 ---
 
+## Install on Windows 10 or 11 (x64)
+
+1. Download [StorageWatch-3.0.0-win-x64-portable.zip](https://github.com/mohanprasath-dev/storage-watch/releases/download/v3.0.0/StorageWatch-3.0.0-win-x64-portable.zip). Choose the application ZIP under **Assets**. The source archives are for developers.
+2. Right-click the ZIP, choose **Extract All**, and pick a permanent folder you can write to. Keep the whole folder together, including `fonts`, `brand` and `schedule.ps1`.
+3. Open the extracted folder and double-click **StorageWatch.exe**. No setup wizard or administrator access is required. The app uses .NET Framework 4.8. The build is unsigned, so Windows may show a warning. Check the ZIP against the published SHA-256 checksum before running it.
+4. Choose **Try with sample data** for a walkthrough or **Get started** to choose a theme, drives and alerts. Review privacy, then choose **Start my first scan**. To schedule checks, enable them in **Settings → Monitoring**. Onboarding only saves a preference.
+
+By default, reports and settings live in `%LOCALAPPDATA%\StorageWatch\Reports`. For folder-local storage, create an empty `StorageWatch.portable` file beside the EXE before first launch. Keep the folder in place if you enable monitoring.
+
 ## Screenshots
 
 ### Overview (Carbon Dark & Porcelain Light)
@@ -62,10 +71,10 @@ Requires 64-bit Windows 10 or 11 with the inbox .NET Framework 4.8 compiler (`cs
 
 This compiles `bin\StorageWatch.exe`, stages bundled fonts and brand icons alongside it, builds `bin\Tests.exe`, and runs the full automated verification suite (**330 checks**).
 
-To package a portable release candidate:
+To package a portable release:
 
 ```powershell
-.\scripts\package-release.ps1 -Version 3.0.0-rc.3
+.\scripts\package-release.ps1 -Version 3.0.0
 ```
 
 ---

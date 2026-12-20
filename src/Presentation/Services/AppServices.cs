@@ -119,7 +119,7 @@ internal static class AppServices
 			}
 		}
 		catch { }
-		return "3.0.0-rc.3";
+		return "3.0.0";
 	}
 
 	internal static bool IsPortableMode()

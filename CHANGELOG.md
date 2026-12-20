@@ -2,7 +2,14 @@
 
 All notable changes to Storage Watch are documented in this file.
 
-## [3.0.0-rc.3] — Unreleased
+## [3.0.0]
+
+- Introduced the WPF dashboard, guided recovery, sample mode, offline tutorials and keyboard zoom.
+- Added per-drive warnings and improved history comparisons, sample isolation and cleanup confirmation.
+- Aligned the executable, tray icons and in-app logo with the approved four-quadrant mark.
+- Preserved the existing monitoring command and portable data layout for upgrades.
+
+## [3.0.0-rc.3]
 
 ### Security & Sample Mode Isolation
 - **Centralized `AppExecutionContext`** (`Normal` / `Sample` / `IsolatedTest`) enforcing strict boundaries at the service and persistence layers with a monotonically increasing `Generation` counter.
@@ -30,7 +37,7 @@ All notable changes to Storage Watch are documented in this file.
 - Removed unused `WindowsFormsIntegration.dll` reference from `build.ps1`.
 - Added `tests/Rc3Tests.cs` (**42** new checks + **7** `ZoomHost` checks; total **330 passing**).
 
-## [3.0.0-rc.2] — Unreleased
+## [3.0.0-rc.2]
 
 ### Added
 - **6-step Guided Storage Recovery Wizard (`Help me free up space`)**: Location → Focus → Indeterminate Scan → Explained Grouped Findings (no double-counting) → Item Review → Confirmation & Measured Results.
@@ -53,7 +60,7 @@ All notable changes to Storage Watch are documented in this file.
 ### Removed
 - Removed 5 superseded WinForms UI source files (`src/Watch.cs`, `src/Inspector.cs`, `src/SettingsDialog.cs`, `src/Treemap.cs`, `src/TrendChart.cs`), preserved in the `v2.0.0` tag and Git history.
 
-## [3.0.0-rc.1] — Unreleased
+## [3.0.0-rc.1]
 
 ### Added
 - Complete brand identity and design system (`docs/design-system/`), including editable SVG logo variants, multi-resolution `StorageWatch.ico` (16–256 px), theme-aware tray icons, `logo-geometry.json`, machine-readable `tokens.json`, and GitHub social preview.
