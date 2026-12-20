@@ -1,0 +1,32 @@
+# Build products
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.exe
+*.dll
+*.pdb
+*.zip
+TestResults/
+
+# Private reports and machine settings
+*.tsv
+*.tsv.*
+*.log
+status.txt
+notice.txt
+cleanup-roots.txt
+error.txt
+test.txt
+Reports/
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.snk
+Thumbs.db
+Desktop.ini
