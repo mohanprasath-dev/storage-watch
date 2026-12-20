@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -9,1027 +10,999 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
-// Primary Overview dashboard matching the approved Storage Watch v3.0 composition:
-// 4 pastel signature metric cards above a two-column Drives + Largest Folders workspace panel.
+// Action-oriented Overview Dashboard designed around the core user journey:
+// Is storage low? Which drive needs attention? What is consuming space? What should I do next?
 internal sealed class DashboardView : Grid
 {
-	private const int MaxVisibleFolders = 15;
-
 	private readonly TextBlock _subtitle;
-	private readonly Button _scanButton;
+	private readonly Button _scanBtn;
+	private readonly Button _scanMenuBtn;
 	private readonly TextBlock _scanProgressText;
+	private readonly Border _scanSummaryBanner;
+	private readonly TextBlock _scanSummaryTitle;
+	private readonly TextBlock _scanSummaryDetail;
+	private readonly Border _attentionCard;
+	private readonly StackPanel _attentionHost;
 	private readonly UniformGrid _metricsGrid;
-	private readonly Border _cardCapacity;
-	private readonly Border _cardAvailable;
-	private readonly Border _cardUsed;
-	private readonly Border _cardGrowth;
-	private readonly TextBlock _capValue;
+	private readonly TextBlock _capVal;
 	private readonly TextBlock _capSub;
-	private readonly TextBlock _availValue;
+	private readonly TextBlock _availVal;
 	private readonly TextBlock _availSub;
-	private readonly TextBlock _usedValue;
+	private readonly TextBlock _usedVal;
 	private readonly TextBlock _usedSub;
-	private readonly TextBlock _growthValue;
+	private readonly TextBlock _growthVal;
 	private readonly TextBlock _growthSub;
-
-	private readonly Grid _mainSplit;
-	private readonly Border _drivesHostPanel;
+	private readonly StackPanel _drivesHost;
 	private readonly TextBlock _drivesCountText;
-	private readonly StackPanel _drivesListHost;
-	private readonly Border _lowSpaceBanner;
-	private readonly TextBlock _lowSpaceText;
-
-	private readonly Border _foldersHostPanel;
-	private readonly ComboBox _driveCombo;
-	private readonly TextBox _searchBox;
-	private readonly TextBlock _searchPlaceholder;
-	private readonly SegmentedControl _sortToggle;
-	private readonly Grid _tableHeaderRow;
-	private readonly StackPanel _foldersListHost;
-	private readonly ContentControl _foldersEmptyHost;
-	private readonly TextBlock _foldersFooterNote;
+	private readonly Border _lowDriveAlert;
+	private readonly TextBlock _lowDriveAlertText;
+	private readonly ComboBox _driveFilterCombo;
+	private readonly TextBox _folderSearchBox;
+	private readonly SegmentedControl _sortControl;
+	private readonly StackPanel _foldersHost;
+	private readonly TextBlock _skippedNote;
 
 	private Settings _settings;
 	private List<DriveMetric> _drives = new List<DriveMetric>();
 	private ReportDataset _report;
 	private string _selectedDriveRoot = string.Empty;
-	private bool _suppressEvents;
+	private bool _suppressDriveEvents;
 	private bool _isScanning;
-	private bool _twoByTwoMetrics;
+	private bool _isDemoMode;
+	private string _lastScanModeLabel = "Detailed scan";
 
 	internal event Action ScanRequested;
+	internal event Action<string> ScanDriveRequested;
 	internal event Action CancelScanRequested;
 	internal event Action<string> AnalyzeFolderRequested;
 	internal event Action<string> NavigateRequested;
+	internal event Action StartRecoveryRequested;
+	internal event Action OpenHelpRequested;
 
 	internal DashboardView()
 	{
-		ScrollViewer scroller = new ScrollViewer();
-		scroller.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-		scroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+		ScrollViewer outerScroll = new ScrollViewer();
+		outerScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+		outerScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
 
 		StackPanel root = new StackPanel();
 		root.Margin = new Thickness(DesignTokens.ContentPadding);
 
-		// Header
-		StackPanel headerRight = new StackPanel();
-		headerRight.Orientation = Orientation.Horizontal;
-		headerRight.VerticalAlignment = VerticalAlignment.Center;
+		// Header: Overview + subtitle + Help me free up space + Scan now split button + Help
+		StackPanel headerActions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
-		_scanProgressText = UiKit.MakeText(string.Empty, 12.5, FontWeights.Normal, "TextMutedBrush", true);
+		_scanProgressText = UiKit.MakeText(string.Empty, 12.5, FontWeights.Medium, "TextMutedBrush", true);
 		_scanProgressText.VerticalAlignment = VerticalAlignment.Center;
 		_scanProgressText.Margin = new Thickness(0, 0, 12, 0);
 		_scanProgressText.Visibility = Visibility.Collapsed;
-		headerRight.Children.Add(_scanProgressText);
+		headerActions.Children.Add(_scanProgressText);
 
-		_scanButton = UiKit.MakePrimaryButton("Scan now", "refresh-cw", OnScanButtonClicked);
-		headerRight.Children.Add(_scanButton);
+		Button helpFreeBtn = UiKit.MakeSecondaryButton("Help me free up space", "sparkles", delegate
+		{
+			Action h = StartRecoveryRequested;
+			if (h != null) h();
+		});
+		helpFreeBtn.ToolTip = "Step-by-step guided workflow to find and safely review large or unused storage";
+		helpFreeBtn.Margin = new Thickness(0, 0, 10, 0);
+		headerActions.Children.Add(helpFreeBtn);
 
-		Grid header = UiKit.MakePageHeader("Overview", "Not scanned yet", headerRight);
+		// Split Scan button (Primary Scan now + compact options chevron menu)
+		StackPanel scanGroup = new StackPanel { Orientation = Orientation.Horizontal };
+		_scanBtn = UiKit.MakePrimaryButton("Scan now", "refresh-cw", delegate
+		{
+			if (_isScanning)
+			{
+				Action c = CancelScanRequested;
+				if (c != null) c();
+			}
+			else
+			{
+				Action s = ScanRequested;
+				if (s != null) s();
+			}
+		});
+		_scanBtn.ToolTip = "Run a read-only scan on your monitored fixed drives";
+		scanGroup.Children.Add(_scanBtn);
+
+		_scanMenuBtn = UiKit.MakeSecondaryButton(null, "chevron-down", delegate { OpenScanOptionsMenu(); });
+		_scanMenuBtn.Width = 36;
+		_scanMenuBtn.Padding = new Thickness(0);
+		_scanMenuBtn.Margin = new Thickness(4, 0, 0, 0);
+		_scanMenuBtn.ToolTip = "More scan options (selected drive, folder analysis, scan mode)";
+		AutomationProperties.SetName(_scanMenuBtn, "Scan options");
+		scanGroup.Children.Add(_scanMenuBtn);
+		headerActions.Children.Add(scanGroup);
+
+		Button helpBtn = UiKit.MakeIconButton("help-circle", "Help for Overview (F1)", delegate
+		{
+			Action h = OpenHelpRequested;
+			if (h != null) h();
+		});
+		helpBtn.Margin = new Thickness(6, 0, 0, 0);
+		headerActions.Children.Add(helpBtn);
+
+		Grid header = UiKit.MakePageHeader(
+			"Overview",
+			"See what's using your storage and what has changed.",
+			headerActions);
 		_subtitle = FindSubtitle(header);
 		root.Children.Add(header);
 
-		// 4 Signature Pastel Metric Cards
+		// Post-scan completion summary banner (hidden until a scan finishes)
+		_scanSummaryBanner = new Border();
+		_scanSummaryBanner.CornerRadius = DesignTokens.RadiusInput;
+		_scanSummaryBanner.Padding = new Thickness(16, 12, 16, 12);
+		_scanSummaryBanner.Margin = new Thickness(0, 0, 0, 14);
+		_scanSummaryBanner.BorderThickness = new Thickness(1);
+		_scanSummaryBanner.SetResourceReference(Border.BackgroundProperty, "SuccessBgBrush");
+		_scanSummaryBanner.SetResourceReference(Border.BorderBrushProperty, "SuccessFgBrush");
+		_scanSummaryBanner.Visibility = Visibility.Collapsed;
+
+		Grid sumGrid = new Grid();
+		sumGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		sumGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		sumGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+		FrameworkElement okIco = IconLibrary.CreateIconElement("check-circle-2", 18, "SuccessFgBrush", 2.0);
+		okIco.VerticalAlignment = VerticalAlignment.Center;
+		okIco.Margin = new Thickness(0, 0, 12, 0);
+		SetColumn(okIco, 0);
+		sumGrid.Children.Add(okIco);
+
+		StackPanel sumText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+		_scanSummaryTitle = UiKit.MakeText("Scan complete", 13.5, FontWeights.SemiBold, "TextPrimaryBrush");
+		_scanSummaryDetail = UiKit.MakeText(string.Empty, 12.5, FontWeights.Regular, "TextSecondaryBrush");
+		sumText.Children.Add(_scanSummaryTitle);
+		sumText.Children.Add(_scanSummaryDetail);
+		SetColumn(sumText, 1);
+		sumGrid.Children.Add(sumText);
+
+		StackPanel sumBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+		Button cmpBtn = UiKit.MakeGhostButton("Compare with previous", "history", delegate { RaiseNavigate("History"); });
+		cmpBtn.Margin = new Thickness(0, 0, 4, 0);
+		sumBtns.Children.Add(cmpBtn);
+		Button recBtn = UiKit.MakeGhostButton("Review recommendations", "sparkles", delegate { RaiseNavigate("Cleanup"); });
+		recBtn.Margin = new Thickness(0, 0, 4, 0);
+		sumBtns.Children.Add(recBtn);
+		Button closeSum = UiKit.MakeIconButton("x", "Dismiss summary", delegate { _scanSummaryBanner.Visibility = Visibility.Collapsed; });
+		closeSum.Width = 28;
+		closeSum.Height = 28;
+		sumBtns.Children.Add(closeSum);
+		SetColumn(sumBtns, 2);
+		sumGrid.Children.Add(sumBtns);
+
+		_scanSummaryBanner.Child = sumGrid;
+		root.Children.Add(_scanSummaryBanner);
+
+		// 4 Signature Pastel Metric Cards — ALL interactively actionable with clear hover/tooltip feedback!
 		_metricsGrid = new UniformGrid();
 		_metricsGrid.Columns = 4;
-		_metricsGrid.Margin = new Thickness(0, 0, 0, 20);
+		_metricsGrid.Margin = new Thickness(-8, 0, -8, 16);
 
-		TextBlock ignoredLabel1;
-		_cardCapacity = UiKit.MakeMetricCard(
-			"BrandPowderBlueBrush",
-			"hard-drive",
-			"—",
-			"Total capacity",
-			"No drives detected",
-			out _capValue,
-			out ignoredLabel1,
-			out _capSub);
-		AutomationProperties.SetName(_cardCapacity, "Total capacity metric card");
+		TextBlock lblCap, lblAvail, lblUsed, lblGrowth;
+		FrameworkElement capCard = MakeClickableMetricCard(
+			"BrandPowderBlueBrush", "hard-drive", "—", "Total capacity", "Loading drives...",
+			"Click to inspect monitored drives",
+			out _capVal, out lblCap, out _capSub,
+			delegate { _drivesHost.BringIntoView(); });
+		FrameworkElement availCard = MakeClickableMetricCard(
+			"BrandSoftSageBrush", "database", "—", "Available space", "—",
+			"Click to see which drives have free space or need attention",
+			out _availVal, out lblAvail, out _availSub,
+			delegate { _drivesHost.BringIntoView(); });
+		FrameworkElement usedCard = MakeClickableMetricCard(
+			"BrandButterYellowBrush", "layers", "—", "Used space", "—",
+			"Click to explore what's using your space",
+			out _usedVal, out lblUsed, out _usedSub,
+			delegate { RaiseNavigate("Explorer"); });
+		FrameworkElement growthCard = MakeClickableMetricCard(
+			"BrandMistLavenderBrush", "trending-up", "Unavailable", "Growth this week", "Needs 2+ scans",
+			"Click to open storage trends and forecasts",
+			out _growthVal, out lblGrowth, out _growthSub,
+			delegate { RaiseNavigate("Analytics"); });
 
-		TextBlock ignoredLabel2;
-		_cardAvailable = UiKit.MakeMetricCard(
-			"BrandSoftSageBrush",
-			"database",
-			"—",
-			"Available space",
-			"Waiting for drive data",
-			out _availValue,
-			out ignoredLabel2,
-			out _availSub);
-		AutomationProperties.SetName(_cardAvailable, "Available space metric card");
-
-		TextBlock ignoredLabel3;
-		_cardUsed = UiKit.MakeMetricCard(
-			"BrandButterYellowBrush",
-			"layers",
-			"—",
-			"Used space",
-			"Waiting for drive data",
-			out _usedValue,
-			out ignoredLabel3,
-			out _usedSub);
-		AutomationProperties.SetName(_cardUsed, "Used space metric card");
-
-		TextBlock ignoredLabel4;
-		_cardGrowth = UiKit.MakeMetricCard(
-			"BrandMistLavenderBrush",
-			"trending-up",
-			"Unavailable",
-			"7-day growth",
-			"Needs 2+ scans",
-			out _growthValue,
-			out ignoredLabel4,
-			out _growthSub);
-		AutomationProperties.SetName(_cardGrowth, "7-day growth metric card");
-
-		_metricsGrid.Children.Add(_cardCapacity);
-		_metricsGrid.Children.Add(_cardAvailable);
-		_metricsGrid.Children.Add(_cardUsed);
-		_metricsGrid.Children.Add(_cardGrowth);
-		ApplyMetricCardLayout(false);
+		_metricsGrid.Children.Add(capCard);
+		_metricsGrid.Children.Add(availCard);
+		_metricsGrid.Children.Add(usedCard);
+		_metricsGrid.Children.Add(growthCard);
 		root.Children.Add(_metricsGrid);
 
-		// Main Two-Column Rounded Panel
+		// Quick Actions compact bar for 1-click task discovery
+		Border quickBar = new Border();
+		quickBar.CornerRadius = DesignTokens.RadiusInput;
+		quickBar.Padding = new Thickness(12, 8, 12, 8);
+		quickBar.Margin = new Thickness(0, 0, 0, 16);
+		quickBar.BorderThickness = new Thickness(1);
+		quickBar.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
+		quickBar.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+
+		WrapPanel qp = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+		TextBlock ql = UiKit.MakeText("Quick actions", 12, FontWeights.SemiBold, "TextMutedBrush");
+		ql.VerticalAlignment = VerticalAlignment.Center;
+		ql.Margin = new Thickness(4, 0, 12, 0);
+		qp.Children.Add(ql);
+
+		qp.Children.Add(MakeQuickChip("Analyze a folder", "folder-open", delegate { PromptAndAnalyzeFolder(); }));
+		qp.Children.Add(MakeQuickChip("Find large files", "layers", delegate { RaiseNavigate("Explorer"); }));
+		qp.Children.Add(MakeQuickChip("Find duplicates", "copy", delegate { RaiseNavigate("Duplicates"); }));
+		qp.Children.Add(MakeQuickChip("Developer files", "code-2", delegate { RaiseNavigate("Developer"); }));
+		qp.Children.Add(MakeQuickChip("Review cleanup", "shield-check", delegate { RaiseNavigate("Cleanup"); }));
+		quickBar.Child = qp;
+		root.Children.Add(quickBar);
+
+		// "What needs attention" evidence-backed recommendations card
+		_attentionCard = new Border();
+		_attentionCard.CornerRadius = DesignTokens.RadiusPanel;
+		_attentionCard.Padding = new Thickness(18, 14, 18, 14);
+		_attentionCard.Margin = new Thickness(0, 0, 0, 16);
+		_attentionCard.BorderThickness = new Thickness(1);
+		_attentionCard.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
+		_attentionCard.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+		_attentionCard.Visibility = Visibility.Collapsed;
+
+		StackPanel attWrap = new StackPanel();
+		attWrap.Children.Add(UiKit.MakeText("What needs attention", 14.5, FontWeights.SemiBold, "TextPrimaryBrush"));
+		_attentionHost = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+		attWrap.Children.Add(_attentionHost);
+		_attentionCard.Child = attWrap;
+		root.Children.Add(_attentionCard);
+
+		// Main Two-Column Surface (Drives 35% | Largest folders 65%)
 		Border mainPanel = new Border();
 		mainPanel.CornerRadius = DesignTokens.RadiusPanel;
 		mainPanel.BorderThickness = new Thickness(1);
-		mainPanel.SnapsToDevicePixels = true;
 		mainPanel.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
 		mainPanel.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
 
-		_mainSplit = new Grid();
-		_mainSplit.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(35, GridUnitType.Star), MinWidth = 260 });
-		_mainSplit.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-		_mainSplit.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(65, GridUnitType.Star), MinWidth = 360 });
+		Grid split = new Grid();
+		split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(35, GridUnitType.Star), MinWidth = 260 });
+		split.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(65, GridUnitType.Star), MinWidth = 360 });
 
-		// Left Column: Drives
-		_drivesHostPanel = new Border();
-		_drivesHostPanel.Padding = new Thickness(20, 20, 20, 20);
-		_drivesHostPanel.Background = Brushes.Transparent;
-
-		StackPanel drivesCol = new StackPanel();
-		Grid drivesHeader = new Grid();
-		drivesHeader.Margin = new Thickness(0, 0, 0, 14);
-		drivesHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-		drivesHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-		TextBlock drivesTitle = UiKit.MakeText("Drives", 16, FontWeights.SemiBold, "TextPrimaryBrush", false);
-		drivesTitle.VerticalAlignment = VerticalAlignment.Center;
-		SetColumn(drivesTitle, 0);
-		drivesHeader.Children.Add(drivesTitle);
-
-		_drivesCountText = UiKit.MakeText("0 monitored", 12, FontWeights.Normal, "TextMutedBrush", false);
+		// Left: Drives
+		StackPanel leftPane = new StackPanel { Margin = new Thickness(20) };
+		Grid drivesHdr = new Grid { Margin = new Thickness(0, 0, 0, 14) };
+		drivesHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		drivesHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		drivesHdr.Children.Add(UiKit.MakeText("Drives", 16, FontWeights.SemiBold, "TextPrimaryBrush"));
+		_drivesCountText = UiKit.MakeText("", 12, FontWeights.Regular, "TextMutedBrush");
 		_drivesCountText.VerticalAlignment = VerticalAlignment.Center;
 		SetColumn(_drivesCountText, 1);
-		drivesHeader.Children.Add(_drivesCountText);
-		drivesCol.Children.Add(drivesHeader);
+		drivesHdr.Children.Add(_drivesCountText);
+		leftPane.Children.Add(drivesHdr);
 
-		_drivesListHost = new StackPanel();
-		drivesCol.Children.Add(_drivesListHost);
+		_drivesHost = new StackPanel();
+		leftPane.Children.Add(_drivesHost);
 
-		// Low-space warning callout
-		_lowSpaceBanner = new Border();
-		_lowSpaceBanner.CornerRadius = new CornerRadius(12);
-		_lowSpaceBanner.Padding = new Thickness(14, 12, 14, 12);
-		_lowSpaceBanner.Margin = new Thickness(0, 12, 0, 0);
-		_lowSpaceBanner.BorderThickness = new Thickness(1);
-		_lowSpaceBanner.SetResourceReference(Border.BackgroundProperty, "WarningBgBrush");
-		_lowSpaceBanner.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
-		_lowSpaceBanner.Visibility = Visibility.Collapsed;
+		_lowDriveAlert = new Border();
+		_lowDriveAlert.CornerRadius = DesignTokens.RadiusInput;
+		_lowDriveAlert.Padding = new Thickness(14, 12, 14, 12);
+		_lowDriveAlert.Margin = new Thickness(0, 14, 0, 0);
+		_lowDriveAlert.BorderThickness = new Thickness(1);
+		_lowDriveAlert.SetResourceReference(Border.BackgroundProperty, "WarningBgBrush");
+		_lowDriveAlert.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+		_lowDriveAlert.Visibility = Visibility.Collapsed;
 
-		StackPanel warnStack = new StackPanel();
-		Grid warnTop = new Grid();
-		warnTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-		warnTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		StackPanel alertStack = new StackPanel();
+		Grid alertTop = new Grid();
+		alertTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		alertTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		FrameworkElement warnIco = IconLibrary.CreateIconElement("alert-triangle", 15, "WarningFgBrush", 1.9);
+		warnIco.VerticalAlignment = VerticalAlignment.Center;
+		warnIco.Margin = new Thickness(0, 0, 8, 0);
+		SetColumn(warnIco, 0);
+		alertTop.Children.Add(warnIco);
+		_lowDriveAlertText = UiKit.MakeText(string.Empty, 12.5, FontWeights.Medium, "WarningFgBrush");
+		_lowDriveAlertText.TextWrapping = TextWrapping.Wrap;
+		SetColumn(_lowDriveAlertText, 1);
+		alertTop.Children.Add(_lowDriveAlertText);
+		alertStack.Children.Add(alertTop);
 
-		FrameworkElement warnIcon = IconLibrary.CreateIconElement("alert-triangle", 16, "WarningFgBrush", 1.8);
-		warnIcon.VerticalAlignment = VerticalAlignment.Top;
-		warnIcon.Margin = new Thickness(0, 2, 8, 0);
-		SetColumn(warnIcon, 0);
-		warnTop.Children.Add(warnIcon);
-
-		_lowSpaceText = UiKit.MakeText(string.Empty, 12.5, FontWeights.Medium, "WarningFgBrush", false);
-		_lowSpaceText.TextWrapping = TextWrapping.Wrap;
-		SetColumn(_lowSpaceText, 1);
-		warnTop.Children.Add(_lowSpaceText);
-		warnStack.Children.Add(warnTop);
-
-		Button reviewBtn = UiKit.MakeGhostButton("Review storage", "arrow-right", delegate
+		Button reviewStorageBtn = UiKit.MakeGhostButton("Help me free up space", "arrow-right", delegate
 		{
-			Action<string> h = NavigateRequested;
-			if (h != null) h("Cleanup");
+			Action h = StartRecoveryRequested;
+			if (h != null) h();
+			else RaiseNavigate("Cleanup");
 		});
-		reviewBtn.HorizontalAlignment = HorizontalAlignment.Left;
-		reviewBtn.Margin = new Thickness(16, 6, 0, 0);
-		warnStack.Children.Add(reviewBtn);
+		reviewStorageBtn.HorizontalAlignment = HorizontalAlignment.Left;
+		reviewStorageBtn.Margin = new Thickness(0, 6, 0, 0);
+		alertStack.Children.Add(reviewStorageBtn);
+		_lowDriveAlert.Child = alertStack;
+		leftPane.Children.Add(_lowDriveAlert);
 
-		_lowSpaceBanner.Child = warnStack;
-		drivesCol.Children.Add(_lowSpaceBanner);
+		SetColumn(leftPane, 0);
+		split.Children.Add(leftPane);
 
-		_drivesHostPanel.Child = drivesCol;
-		SetColumn(_drivesHostPanel, 0);
-		_mainSplit.Children.Add(_drivesHostPanel);
+		// Divider
+		Border vDiv = new Border();
+		vDiv.Width = 1;
+		vDiv.SetResourceReference(Border.BackgroundProperty, "BorderSubtleBrush");
+		SetColumn(vDiv, 1);
+		split.Children.Add(vDiv);
 
-		// Vertical divider
-		Border divider = new Border();
-		divider.Width = 1;
-		divider.SetResourceReference(Border.BackgroundProperty, "BorderSubtleBrush");
-		SetColumn(divider, 1);
-		_mainSplit.Children.Add(divider);
+		// Right: Largest folders
+		StackPanel rightPane = new StackPanel { Margin = new Thickness(20) };
+		Grid foldersHdr = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+		foldersHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		foldersHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		StackPanel fhLeft = new StackPanel();
+		fhLeft.Children.Add(UiKit.MakeText("Largest folders", 16, FontWeights.SemiBold, "TextPrimaryBrush"));
+		fhLeft.Children.Add(UiKit.MakeText("Click a folder to inspect or double-click to explore inside it.", 11.5, FontWeights.Regular, "TextMutedBrush"));
+		foldersHdr.Children.Add(fhLeft);
 
-		// Right Column: Largest Folders
-		_foldersHostPanel = new Border();
-		_foldersHostPanel.Padding = new Thickness(20, 20, 20, 16);
-		_foldersHostPanel.Background = Brushes.Transparent;
-
-		StackPanel foldersCol = new StackPanel();
-
-		// Title + "View all folders"
-		Grid foldersHeader = new Grid();
-		foldersHeader.Margin = new Thickness(0, 0, 0, 14);
-		foldersHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-		foldersHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-		TextBlock foldersTitle = UiKit.MakeText("Largest folders", 16, FontWeights.SemiBold, "TextPrimaryBrush", false);
-		foldersTitle.VerticalAlignment = VerticalAlignment.Center;
-		SetColumn(foldersTitle, 0);
-		foldersHeader.Children.Add(foldersTitle);
-
-		Button viewAllBtn = UiKit.MakeGhostButton("View all folders", "arrow-right", delegate
-		{
-			Action<string> h = NavigateRequested;
-			if (h != null) h("Explorer");
-		});
+		Button viewAllBtn = UiKit.MakeGhostButton("Explore all folders", "arrow-right", delegate { RaiseNavigate("Explorer"); });
+		viewAllBtn.VerticalAlignment = VerticalAlignment.Center;
 		SetColumn(viewAllBtn, 1);
-		foldersHeader.Children.Add(viewAllBtn);
-		foldersCol.Children.Add(foldersHeader);
+		foldersHdr.Children.Add(viewAllBtn);
+		rightPane.Children.Add(foldersHdr);
 
-		// Controls toolbar: Drive dropdown, Search box, Sort toggle
-		Grid toolbar = new Grid();
-		toolbar.Margin = new Thickness(0, 0, 0, 14);
-		toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-		toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-		toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		Grid filterRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+		filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-		_driveCombo = new ComboBox();
-		Style comboStyle = UiKit.FindStyle("SwComboBox");
-		if (comboStyle != null) _driveCombo.Style = comboStyle;
-		_driveCombo.MinWidth = 136;
-		_driveCombo.MaxWidth = 200;
-		_driveCombo.Margin = new Thickness(0, 0, 10, 0);
-		_driveCombo.VerticalAlignment = VerticalAlignment.Center;
-		AutomationProperties.SetName(_driveCombo, "Filter folders by drive");
-		_driveCombo.SelectionChanged += OnDriveComboChanged;
-		SetColumn(_driveCombo, 0);
-		toolbar.Children.Add(_driveCombo);
+		_driveFilterCombo = new ComboBox();
+		_driveFilterCombo.Style = UiKit.FindStyle("SwComboBox");
+		_driveFilterCombo.Width = 132;
+		_driveFilterCombo.Margin = new Thickness(0, 0, 10, 0);
+		_driveFilterCombo.SelectionChanged += OnDriveComboChanged;
+		SetColumn(_driveFilterCombo, 0);
+		filterRow.Children.Add(_driveFilterCombo);
 
-		// Search input with inline icon & placeholder
-		Grid searchHost = new Grid();
-		searchHost.Margin = new Thickness(0, 0, 10, 0);
-		searchHost.VerticalAlignment = VerticalAlignment.Center;
+		_folderSearchBox = new TextBox();
+		_folderSearchBox.Style = UiKit.FindStyle("SwTextBox");
+		_folderSearchBox.Height = 36;
+		_folderSearchBox.Margin = new Thickness(0, 0, 10, 0);
+		_folderSearchBox.ToolTip = "Filter largest folders by name or path (Ctrl+F)";
+		_folderSearchBox.TextChanged += delegate { RenderFolders(); };
+		SetColumn(_folderSearchBox, 1);
+		filterRow.Children.Add(_folderSearchBox);
 
-		_searchBox = new TextBox();
-		Style tbStyle = UiKit.FindStyle("SwTextBox");
-		if (tbStyle != null) _searchBox.Style = tbStyle;
-		_searchBox.Height = 36;
-		_searchBox.Padding = new Thickness(32, 6, 10, 6);
-		AutomationProperties.SetName(_searchBox, "Search largest folders");
-		_searchBox.TextChanged += OnSearchTextChanged;
-		searchHost.Children.Add(_searchBox);
+		_sortControl = new SegmentedControl(new string[] { "Size", "Growth" });
+		_sortControl.SelectedIndex = 0;
+		_sortControl.SelectionChanged += delegate { RenderFolders(); };
+		SetColumn(_sortControl, 2);
+		filterRow.Children.Add(_sortControl);
+		rightPane.Children.Add(filterRow);
 
-		FrameworkElement searchIcon = IconLibrary.CreateIconElement("search", 15, "TextMutedBrush", 1.8);
-		searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
-		searchIcon.VerticalAlignment = VerticalAlignment.Center;
-		searchIcon.Margin = new Thickness(11, 0, 0, 0);
-		searchIcon.IsHitTestVisible = false;
-		searchHost.Children.Add(searchIcon);
+		// Table header
+		Grid colHdr = new Grid { Margin = new Thickness(8, 0, 8, 6) };
+		colHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		colHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(108) });
+		colHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
+		colHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
 
-		_searchPlaceholder = UiKit.MakeText("Search folders...", 13, FontWeights.Normal, "TextMutedBrush", false);
-		_searchPlaceholder.HorizontalAlignment = HorizontalAlignment.Left;
-		_searchPlaceholder.VerticalAlignment = VerticalAlignment.Center;
-		_searchPlaceholder.Margin = new Thickness(34, 0, 0, 0);
-		_searchPlaceholder.IsHitTestVisible = false;
-		searchHost.Children.Add(_searchPlaceholder);
-
-		SetColumn(searchHost, 1);
-		toolbar.Children.Add(searchHost);
-
-		_sortToggle = new SegmentedControl("Size", "Growth");
-		_sortToggle.VerticalAlignment = VerticalAlignment.Center;
-		_sortToggle.SelectionChanged += delegate { RenderFolders(); };
-		AutomationProperties.SetName(_sortToggle, "Sort largest folders by");
-		SetColumn(_sortToggle, 2);
-		toolbar.Children.Add(_sortToggle);
-
-		foldersCol.Children.Add(toolbar);
-
-		// Table header row
-		_tableHeaderRow = new Grid();
-		_tableHeaderRow.Margin = new Thickness(10, 0, 10, 6);
-		_tableHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-		_tableHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
-		_tableHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
-		_tableHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
-
-		TextBlock hFolder = UiKit.MakeText("FOLDER", 11, FontWeights.SemiBold, "TextMutedBrush", false);
+		TextBlock hFolder = UiKit.MakeText("FOLDER", 10.5, FontWeights.SemiBold, "TextMutedBrush");
 		SetColumn(hFolder, 0);
-		_tableHeaderRow.Children.Add(hFolder);
+		colHdr.Children.Add(hFolder);
 
-		TextBlock hSize = UiKit.MakeText("SIZE", 11, FontWeights.SemiBold, "TextMutedBrush", false);
-		hSize.TextAlignment = TextAlignment.Right;
+		TextBlock hSize = UiKit.MakeText("SIZE", 10.5, FontWeights.SemiBold, "TextMutedBrush");
+		hSize.HorizontalAlignment = HorizontalAlignment.Right;
 		SetColumn(hSize, 1);
-		_tableHeaderRow.Children.Add(hSize);
+		colHdr.Children.Add(hSize);
 
-		TextBlock hDelta = UiKit.MakeText("CHANGE", 11, FontWeights.SemiBold, "TextMutedBrush", false);
-		hDelta.TextAlignment = TextAlignment.Right;
-		SetColumn(hDelta, 2);
-		_tableHeaderRow.Children.Add(hDelta);
+		TextBlock hChg = UiKit.MakeText("CHANGE", 10.5, FontWeights.SemiBold, "TextMutedBrush");
+		hChg.HorizontalAlignment = HorizontalAlignment.Right;
+		SetColumn(hChg, 2);
+		colHdr.Children.Add(hChg);
 
-		TextBlock hActions = UiKit.MakeText("OPEN", 11, FontWeights.SemiBold, "TextMutedBrush", false);
-		hActions.TextAlignment = TextAlignment.Right;
-		SetColumn(hActions, 3);
-		_tableHeaderRow.Children.Add(hActions);
+		TextBlock hAct = UiKit.MakeText("OPEN", 10.5, FontWeights.SemiBold, "TextMutedBrush");
+		hAct.HorizontalAlignment = HorizontalAlignment.Right;
+		SetColumn(hAct, 3);
+		colHdr.Children.Add(hAct);
+		rightPane.Children.Add(colHdr);
 
-		foldersCol.Children.Add(_tableHeaderRow);
+		Border tblTopLine = new Border { Height = 1 };
+		tblTopLine.SetResourceReference(Border.BackgroundProperty, "BorderSubtleBrush");
+		rightPane.Children.Add(tblTopLine);
 
-		Border headerRule = new Border();
-		headerRule.Height = 1;
-		headerRule.SetResourceReference(Border.BackgroundProperty, "BorderSubtleBrush");
-		foldersCol.Children.Add(headerRule);
+		_foldersHost = new StackPanel();
+		rightPane.Children.Add(_foldersHost);
 
-		_foldersListHost = new StackPanel();
-		foldersCol.Children.Add(_foldersListHost);
+		_skippedNote = UiKit.MakeText(string.Empty, 11.5, FontWeights.Regular, "TextMutedBrush");
+		_skippedNote.Margin = new Thickness(0, 10, 0, 0);
+		_skippedNote.Visibility = Visibility.Collapsed;
+		rightPane.Children.Add(_skippedNote);
 
-		_foldersEmptyHost = new ContentControl();
-		_foldersEmptyHost.Visibility = Visibility.Collapsed;
-		foldersCol.Children.Add(_foldersEmptyHost);
+		SetColumn(rightPane, 2);
+		split.Children.Add(rightPane);
 
-		_foldersFooterNote = UiKit.MakeText(string.Empty, 12, FontWeights.Normal, "TextMutedBrush", false);
-		_foldersFooterNote.Margin = new Thickness(10, 12, 10, 0);
-		_foldersFooterNote.Visibility = Visibility.Collapsed;
-		foldersCol.Children.Add(_foldersFooterNote);
-
-		_foldersHostPanel.Child = foldersCol;
-		SetColumn(_foldersHostPanel, 2);
-		_mainSplit.Children.Add(_foldersHostPanel);
-
-		mainPanel.Child = _mainSplit;
+		mainPanel.Child = split;
 		root.Children.Add(mainPanel);
 
-		scroller.Content = root;
-		Children.Add(scroller);
+		outerScroll.Content = root;
+		Children.Add(outerScroll);
 
-		SizeChanged += OnViewSizeChanged;
+		SizeChanged += delegate
+		{
+			bool twoCol = ActualWidth < 1100;
+			_metricsGrid.Columns = twoCol ? 2 : 4;
+			for (int i = 0; i < _metricsGrid.Children.Count; i++)
+			{
+				FrameworkElement child = _metricsGrid.Children[i] as FrameworkElement;
+				if (child != null)
+					child.Margin = twoCol ? new Thickness(8, 0, 8, 12) : new Thickness(8, 0, 8, 0);
+			}
+		};
+	}
+
+	private FrameworkElement MakeClickableMetricCard(string pastelKey, string iconName, string valText, string labelText, string subText,
+		string tooltip, out TextBlock valBlock, out TextBlock lblBlock, out TextBlock subBlock, Action onClick)
+	{
+		FrameworkElement card = UiKit.MakeMetricCard(pastelKey, iconName, valText, labelText, subText, out valBlock, out lblBlock, out subBlock);
+		card.Margin = new Thickness(8, 0, 8, 0);
+		card.Cursor = Cursors.Hand;
+		card.ToolTip = tooltip;
+		AutomationProperties.SetName(card, labelText + ". " + tooltip);
+		card.MouseEnter += delegate { card.Opacity = 0.93; };
+		card.MouseLeave += delegate { card.Opacity = 1.0; };
+		card.MouseLeftButtonUp += delegate { if (onClick != null) onClick(); };
+		return card;
+	}
+
+	private static Button MakeQuickChip(string label, string icon, RoutedEventHandler onClick)
+	{
+		Button b = UiKit.MakeGhostButton(label, icon, onClick);
+		b.Height = 30;
+		b.Margin = new Thickness(0, 2, 6, 2);
+		b.Padding = new Thickness(10, 0, 10, 0);
+		return b;
+	}
+
+	private void OpenScanOptionsMenu()
+	{
+		ContextMenu menu = new ContextMenu();
+		MenuItem scanAll = new MenuItem { Header = "Scan all monitored drives" };
+		scanAll.Click += delegate { Action h = ScanRequested; if (h != null) h(); };
+		menu.Items.Add(scanAll);
+
+		if (_drives != null)
+		{
+			for (int i = 0; i < _drives.Count; i++)
+			{
+				DriveMetric d = _drives[i];
+				if (!d.Ready) continue;
+				string root = d.Root;
+				MenuItem mi = new MenuItem { Header = "Scan " + root + " (" + d.Label + ")" };
+				mi.Click += delegate
+				{
+					Action<string> h = ScanDriveRequested;
+					if (h != null) h(root);
+					else { Action s = ScanRequested; if (s != null) s(); }
+				};
+				menu.Items.Add(mi);
+			}
+		}
+
+		menu.Items.Add(new Separator());
+		MenuItem analyzeFolder = new MenuItem { Header = "Analyze a specific folder..." };
+		analyzeFolder.Click += delegate { PromptAndAnalyzeFolder(); };
+		menu.Items.Add(analyzeFolder);
+
+		MenuItem modeInfo = new MenuItem { Header = "Scan mode: " + _lastScanModeLabel, IsEnabled = false };
+		menu.Items.Add(modeInfo);
+
+		menu.PlacementTarget = _scanMenuBtn;
+		menu.Placement = PlacementMode.Bottom;
+		menu.IsOpen = true;
+	}
+
+	private void PromptAndAnalyzeFolder()
+	{
+		if (_isDemoMode)
+		{
+			RaiseNavigate("Explorer");
+			return;
+		}
+		using (System.Windows.Forms.FolderBrowserDialog dlg = new System.Windows.Forms.FolderBrowserDialog())
+		{
+			dlg.Description = "Choose a local folder to analyze (read-only)";
+			dlg.ShowNewFolderButton = false;
+			if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrEmpty(dlg.SelectedPath))
+			{
+				Action<string> h = AnalyzeFolderRequested;
+				if (h != null) h(dlg.SelectedPath);
+			}
+		}
+	}
+
+	internal void SetDemoMode(bool isDemo)
+	{
+		_isDemoMode = isDemo;
+	}
+
+	internal void ShowScanSummary(int foldersAnalyzed, int skippedCount, long filesExamined)
+	{
+		_scanSummaryTitle.Text = "Scan complete";
+		List<string> parts = new List<string>();
+		if (filesExamined > 0) parts.Add(filesExamined.ToString("N0", CultureInfo.InvariantCulture) + " files examined");
+		parts.Add(foldersAnalyzed.ToString("N0", CultureInfo.InvariantCulture) + " folders recorded");
+		if (skippedCount > 0) parts.Add(skippedCount.ToString("N0", CultureInfo.InvariantCulture) + " inaccessible locations skipped");
+		_scanSummaryDetail.Text = string.Join(" · ", parts.ToArray());
+		_scanSummaryBanner.Visibility = Visibility.Visible;
 	}
 
 	internal void UpdateData(Settings settings, IList<DriveMetric> drives, ReportDataset report)
 	{
 		_settings = settings;
-		_drives = drives != null ? new List<DriveMetric>(drives) : new List<DriveMetric>();
+		_drives = drives != null ? drives.ToList() : new List<DriveMetric>();
 		_report = report;
+		_lastScanModeLabel = settings != null && settings.FastScanDefault ? "Fast scan (default)" : "Detailed scan";
 
 		if (_subtitle != null)
 		{
-			_subtitle.Text = AppServices.FormatRelativeTime(_report != null ? _report.LastScanUtc : (DateTime?)null);
+			string scanText = report != null ? AppServices.FormatRelativeTime(report.LastScanUtc) : "Not scanned yet";
+			_subtitle.Text = "See what's using your storage and what has changed.  ·  " + scanText;
 		}
 
-		// Preserve valid selected drive or fall back to Settings.SelectedDrive / first ready drive
-		if (!string.IsNullOrEmpty(_selectedDriveRoot))
-		{
-			bool stillExists = _drives.Any(d => string.Equals(d.Root, _selectedDriveRoot, StringComparison.OrdinalIgnoreCase));
-			if (!stillExists)
-				_selectedDriveRoot = string.Empty;
-		}
-		if (string.IsNullOrEmpty(_selectedDriveRoot) && _settings != null && !string.IsNullOrEmpty(_settings.SelectedDrive))
-		{
-			if (_drives.Any(d => string.Equals(d.Root, _settings.SelectedDrive, StringComparison.OrdinalIgnoreCase)))
-				_selectedDriveRoot = _settings.SelectedDrive;
-		}
-
+		UpdateMetrics();
 		PopulateDriveCombo();
-		UpdateMetrics();
 		RenderDrives();
-		RenderFolders();
-	}
-
-	internal void SetScanningState(bool scanning, long filesScanned)
-	{
-		_isScanning = scanning;
-		if (scanning)
-		{
-			SetScanButtonContent("Cancel scan", "square");
-			_scanProgressText.Text = filesScanned > 0
-				? string.Format(CultureInfo.CurrentCulture, "Scanning... {0:N0} files", filesScanned)
-				: "Starting scan...";
-			_scanProgressText.Visibility = Visibility.Visible;
-		}
-		else
-		{
-			SetScanButtonContent("Scan now", "refresh-cw");
-			_scanProgressText.Text = string.Empty;
-			_scanProgressText.Visibility = Visibility.Collapsed;
-		}
-	}
-
-	internal void FocusSearch()
-	{
-		_searchBox.Focus();
-		_searchBox.SelectAll();
-	}
-
-	internal FrameworkElement GetSpotlightTarget(string key)
-	{
-		if (string.Equals(key, "dashboard.metrics", StringComparison.OrdinalIgnoreCase))
-			return _metricsGrid;
-		if (string.Equals(key, "dashboard.drives", StringComparison.OrdinalIgnoreCase))
-			return _drivesHostPanel;
-		if (string.Equals(key, "dashboard.scan", StringComparison.OrdinalIgnoreCase))
-			return _scanButton;
-		if (string.Equals(key, "dashboard.folders", StringComparison.OrdinalIgnoreCase))
-			return _foldersHostPanel;
-		return null;
-	}
-
-	private void SetScanButtonContent(string label, string iconName)
-	{
-		StackPanel sp = new StackPanel();
-		sp.Orientation = Orientation.Horizontal;
-		sp.VerticalAlignment = VerticalAlignment.Center;
-		sp.HorizontalAlignment = HorizontalAlignment.Center;
-
-		FrameworkElement ic = IconLibrary.CreateIconElement(iconName, 15, "PrimaryBtnFgBrush", 1.8);
-		ic.VerticalAlignment = VerticalAlignment.Center;
-		sp.Children.Add(ic);
-
-		TextBlock tb = new TextBlock();
-		tb.Text = label;
-		tb.VerticalAlignment = VerticalAlignment.Center;
-		tb.Margin = new Thickness(8, 0, 0, 0);
-		sp.Children.Add(tb);
-
-		_scanButton.Content = sp;
-		AutomationProperties.SetName(_scanButton, label);
-	}
-
-	private void OnScanButtonClicked(object sender, RoutedEventArgs e)
-	{
-		if (_isScanning)
-		{
-			Action h = CancelScanRequested;
-			if (h != null) h();
-		}
-		else
-		{
-			Action h = ScanRequested;
-			if (h != null) h();
-		}
-	}
-
-	private void OnViewSizeChanged(object sender, SizeChangedEventArgs e)
-	{
-		bool compact = e.NewSize.Width < 860;
-		if (compact != _twoByTwoMetrics)
-		{
-			_twoByTwoMetrics = compact;
-			ApplyMetricCardLayout(compact);
-		}
-	}
-
-	private void ApplyMetricCardLayout(bool twoByTwo)
-	{
-		if (twoByTwo)
-		{
-			_metricsGrid.Columns = 2;
-			_cardCapacity.Margin = new Thickness(0, 0, 8, 12);
-			_cardAvailable.Margin = new Thickness(8, 0, 0, 12);
-			_cardUsed.Margin = new Thickness(0, 0, 8, 0);
-			_cardGrowth.Margin = new Thickness(8, 0, 0, 0);
-		}
-		else
-		{
-			_metricsGrid.Columns = 4;
-			_cardCapacity.Margin = new Thickness(0, 0, 12, 0);
-			_cardAvailable.Margin = new Thickness(4, 0, 8, 0);
-			_cardUsed.Margin = new Thickness(8, 0, 4, 0);
-			_cardGrowth.Margin = new Thickness(12, 0, 0, 0);
-		}
-	}
-
-	private void PopulateDriveCombo()
-	{
-		_suppressEvents = true;
-		try
-		{
-			_driveCombo.Items.Clear();
-
-			ComboBoxItem allItem = new ComboBoxItem();
-			allItem.Content = "All drives";
-			allItem.Tag = string.Empty;
-			_driveCombo.Items.Add(allItem);
-
-			int selectedIdx = 0;
-			for (int i = 0; i < _drives.Count; i++)
-			{
-				DriveMetric dm = _drives[i];
-				ComboBoxItem item = new ComboBoxItem();
-				item.Content = string.IsNullOrEmpty(dm.Label) ? dm.Root : dm.Root + "  " + dm.Label;
-				item.Tag = dm.Root;
-				_driveCombo.Items.Add(item);
-				if (!string.IsNullOrEmpty(_selectedDriveRoot) && string.Equals(dm.Root, _selectedDriveRoot, StringComparison.OrdinalIgnoreCase))
-					selectedIdx = i + 1;
-			}
-			_driveCombo.SelectedIndex = selectedIdx;
-		}
-		finally
-		{
-			_suppressEvents = false;
-		}
-	}
-
-	private void OnDriveComboChanged(object sender, SelectionChangedEventArgs e)
-	{
-		if (_suppressEvents) return;
-		ComboBoxItem item = _driveCombo.SelectedItem as ComboBoxItem;
-		_selectedDriveRoot = item != null && item.Tag is string ? (string)item.Tag : string.Empty;
-		UpdateMetrics();
-		RenderDrives();
-		RenderFolders();
-	}
-
-	private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
-	{
-		_searchPlaceholder.Visibility = string.IsNullOrEmpty(_searchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
-		RenderFolders();
-	}
-
-	private void SelectDrive(string driveRoot)
-	{
-		_selectedDriveRoot = driveRoot ?? string.Empty;
-		PopulateDriveCombo();
-		UpdateMetrics();
-		RenderDrives();
+		RenderRecommendations();
 		RenderFolders();
 	}
 
 	private void UpdateMetrics()
 	{
-		List<DriveMetric> scope = new List<DriveMetric>();
-		if (!string.IsNullOrEmpty(_selectedDriveRoot))
-		{
-			DriveMetric match = _drives.FirstOrDefault(d => string.Equals(d.Root, _selectedDriveRoot, StringComparison.OrdinalIgnoreCase) && d.Ready);
-			if (match != null) scope.Add(match);
-		}
-		else
-		{
-			scope.AddRange(_drives.Where(d => d.Ready));
-		}
+		int threshold = _settings != null ? _settings.LowSpacePercent : Policy.LowPercent;
+		AggregateStorageSummary agg = AppServices.ComputeAggregateSummary(_drives, threshold);
 
-		if (scope.Count == 0)
+		if (agg.ReadyDriveCount == 0)
 		{
-			_capValue.Text = "—";
+			_capVal.Text = "—";
 			_capSub.Text = "No ready drives";
-			_capSub.Visibility = Visibility.Visible;
-
-			_availValue.Text = "—";
-			_availSub.Text = "Unavailable";
-			_availSub.Visibility = Visibility.Visible;
-
-			_usedValue.Text = "—";
-			_usedSub.Text = "Unavailable";
-			_usedSub.Visibility = Visibility.Visible;
-
-			_growthValue.Text = "Unavailable";
+			_availVal.Text = "—";
+			_availSub.Text = "Check drive connections";
+			_usedVal.Text = "—";
+			_usedSub.Text = "—";
+			_growthVal.Text = "Unavailable";
 			_growthSub.Text = "Needs 2+ scans";
-			_growthSub.Visibility = Visibility.Visible;
 			return;
 		}
 
-		long total = 0;
-		long free = 0;
-		long used = 0;
-		bool anyGrowth = false;
-		double growthSum = 0;
-		bool anyLow = false;
+		_capVal.Text = AppServices.FormatGiB(agg.TotalBytes);
+		_capSub.Text = agg.ReadyDriveCount == 1
+			? "1 monitored drive"
+			: agg.ReadyDriveCount + " monitored drives";
 
-		for (int i = 0; i < scope.Count; i++)
+		_availVal.Text = AppServices.FormatGiB(agg.FreeBytes);
+		_availSub.Text = agg.AvailabilitySubtitle; // Fixed: NEVER claims aggregate is low when only 1 drive is low!
+
+		_usedVal.Text = AppServices.FormatGiB(agg.UsedBytes);
+		_usedSub.Text = string.Format(CultureInfo.InvariantCulture, "{0:F1}% used overall", agg.UsedPercent);
+
+		if (agg.HasGrowthData)
 		{
-			DriveMetric d = scope[i];
-			total += d.TotalBytes;
-			free += d.FreeBytes;
-			used += d.UsedBytes;
-			if (d.LowSpace) anyLow = true;
-			if (d.GrowthWeekBytes.HasValue)
-			{
-				anyGrowth = true;
-				growthSum += d.GrowthWeekBytes.Value;
-			}
-		}
-
-		double freePct = total > 0 ? (free * 100.0 / total) : 0;
-		double usedPct = total > 0 ? (used * 100.0 / total) : 0;
-
-		_capValue.Text = AppServices.FormatGiB(total);
-		_capSub.Text = scope.Count == 1
-			? scope[0].Root + " · " + scope[0].Label
-			: scope.Count.ToString(CultureInfo.InvariantCulture) + " monitored drives";
-		_capSub.Visibility = Visibility.Visible;
-
-		_availValue.Text = AppServices.FormatGiB(free);
-		_availSub.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.0}% free{1}", freePct, anyLow ? " · Low space" : string.Empty);
-		_availSub.Visibility = Visibility.Visible;
-
-		_usedValue.Text = AppServices.FormatGiB(used);
-		_usedSub.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.0}% used", usedPct);
-		_usedSub.Visibility = Visibility.Visible;
-
-		if (anyGrowth)
-		{
-			long rounded = (long)Math.Round(growthSum);
-			_growthValue.Text = AppServices.FormatSignedBytes(rounded);
-			_growthSub.Text = "Past 7 days";
+			_growthVal.Text = AppServices.FormatSignedBytes((long)agg.GrowthWeekBytes);
+			_growthSub.Text = agg.LowDriveCount > 0
+				? (agg.LowDriveCount == 1 ? "Past 7 days · 1 drive low" : "Past 7 days · " + agg.LowDriveCount + " drives low")
+				: "Past 7 days";
 		}
 		else
 		{
-			_growthValue.Text = "Unavailable";
+			_growthVal.Text = "Unavailable";
 			_growthSub.Text = "Needs 2+ scans";
 		}
-		_growthSub.Visibility = Visibility.Visible;
+	}
+
+	private void PopulateDriveCombo()
+	{
+		_suppressDriveEvents = true;
+		_driveFilterCombo.Items.Clear();
+		_driveFilterCombo.Items.Add("All drives");
+		for (int i = 0; i < _drives.Count; i++)
+			_driveFilterCombo.Items.Add(_drives[i].Root);
+
+		if (string.IsNullOrEmpty(_selectedDriveRoot))
+			_driveFilterCombo.SelectedIndex = 0;
+		else
+		{
+			int idx = _driveFilterCombo.Items.IndexOf(_selectedDriveRoot);
+			_driveFilterCombo.SelectedIndex = idx >= 0 ? idx : 0;
+			if (idx < 0) _selectedDriveRoot = string.Empty;
+		}
+		_suppressDriveEvents = false;
 	}
 
 	private void RenderDrives()
 	{
-		_drivesListHost.Children.Clear();
-		_drivesCountText.Text = _drives.Count == 1 ? "1 monitored" : _drives.Count.ToString(CultureInfo.InvariantCulture) + " monitored";
+		_drivesHost.Children.Clear();
+		_drivesCountText.Text = _drives.Count == 1 ? "1 monitored" : _drives.Count + " monitored";
 
-		if (_drives.Count == 0)
+		List<DriveMetric> lowDrives = _drives.Where(d => d.LowSpace).ToList();
+		if (lowDrives.Count > 0)
 		{
-			Border empty = UiKit.MakeEmptyState("hard-drive", "No drives monitored", "Choose drives in Settings to start monitoring free space.", null, null);
-			empty.Padding = new Thickness(12, 24, 12, 24);
-			_drivesListHost.Children.Add(empty);
-			_lowSpaceBanner.Visibility = Visibility.Collapsed;
-			return;
+			_lowDriveAlertText.Text = lowDrives.Count == 1
+				? string.Format(CultureInfo.InvariantCulture, "{0} has {1:F1}% free ({2} remaining).", lowDrives[0].Root, lowDrives[0].FreePercent, AppServices.FormatGiB(lowDrives[0].FreeBytes))
+				: lowDrives.Count + " drives need attention: " + string.Join(", ", lowDrives.Select(d => d.Root).ToArray());
+			_lowDriveAlert.Visibility = Visibility.Visible;
 		}
-
-		string[] barColors = new string[] { "ChartCapacityBrush", "ChartAvailableBrush", "ChartGrowthBrush" };
-		List<string> lowRoots = new List<string>();
+		else
+		{
+			_lowDriveAlert.Visibility = Visibility.Collapsed;
+		}
 
 		for (int i = 0; i < _drives.Count; i++)
 		{
-			DriveMetric dm = _drives[i];
-			if (dm.Ready && dm.LowSpace)
-				lowRoots.Add(dm.Root);
-
-			bool isSelected = !string.IsNullOrEmpty(_selectedDriveRoot) && string.Equals(dm.Root, _selectedDriveRoot, StringComparison.OrdinalIgnoreCase);
+			DriveMetric d = _drives[i];
+			bool selected = string.Equals(_selectedDriveRoot, d.Root, StringComparison.OrdinalIgnoreCase);
 
 			Border card = new Border();
-			card.CornerRadius = new CornerRadius(12);
+			card.CornerRadius = DesignTokens.RadiusInput;
 			card.Padding = new Thickness(14, 12, 14, 12);
 			card.Margin = new Thickness(0, 0, 0, 10);
 			card.BorderThickness = new Thickness(1);
 			card.Cursor = Cursors.Hand;
-			card.SnapsToDevicePixels = true;
-			AutomationProperties.SetName(card, dm.Root + " " + dm.Label + (dm.Ready ? ", " + AppServices.FormatGiB(dm.FreeBytes) + " free" : ", unavailable"));
-
-			if (isSelected)
-			{
-				card.SetResourceReference(Border.BackgroundProperty, "SelectedBrush");
-				card.SetResourceReference(Border.BorderBrushProperty, "BorderStrongBrush");
-			}
-			else
-			{
-				card.SetResourceReference(Border.BackgroundProperty, "SurfaceSecondaryBrush");
-				card.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
-			}
-
-			string capturedRoot = dm.Root;
-			card.MouseEnter += delegate
-			{
-				if (!string.Equals(capturedRoot, _selectedDriveRoot, StringComparison.OrdinalIgnoreCase))
-					card.SetResourceReference(Border.BackgroundProperty, "HoverBrush");
-			};
-			card.MouseLeave += delegate
-			{
-				if (!string.Equals(capturedRoot, _selectedDriveRoot, StringComparison.OrdinalIgnoreCase))
-					card.SetResourceReference(Border.BackgroundProperty, "SurfaceSecondaryBrush");
-			};
-			card.MouseLeftButtonUp += delegate
-			{
-				if (string.Equals(capturedRoot, _selectedDriveRoot, StringComparison.OrdinalIgnoreCase) && _drives.Count > 1)
-					SelectDrive(string.Empty);
-				else
-					SelectDrive(capturedRoot);
-			};
+			card.SetResourceReference(Border.BackgroundProperty, selected ? "SelectedBrush" : "SurfaceSecondaryBrush");
+			card.SetResourceReference(Border.BorderBrushProperty, selected ? "FocusRingBrush" : "BorderSubtleBrush");
 
 			StackPanel stack = new StackPanel();
-
-			// Top row: icon + label/letter + status badge
-			Grid top = new Grid();
+			Grid top = new Grid { Margin = new Thickness(0, 0, 0, 10) };
 			top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 			top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 			top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-			Border iconBox = new Border();
-			iconBox.Width = 34;
-			iconBox.Height = 34;
-			iconBox.CornerRadius = new CornerRadius(9);
-			iconBox.Margin = new Thickness(0, 0, 10, 0);
-			iconBox.VerticalAlignment = VerticalAlignment.Center;
-			iconBox.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
-			iconBox.BorderThickness = new Thickness(1);
-			iconBox.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
-			FrameworkElement ic = IconLibrary.CreateIconElement("hard-drive", 16, "TextPrimaryBrush", 1.8);
-			ic.HorizontalAlignment = HorizontalAlignment.Center;
-			ic.VerticalAlignment = VerticalAlignment.Center;
-			iconBox.Child = ic;
-			SetColumn(iconBox, 0);
-			top.Children.Add(iconBox);
+			Border iconWrap = new Border();
+			iconWrap.Width = 32;
+			iconWrap.Height = 32;
+			iconWrap.CornerRadius = new CornerRadius(8);
+			iconWrap.Margin = new Thickness(0, 0, 10, 0);
+			iconWrap.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
+			iconWrap.Child = IconLibrary.CreateIconElement("hard-drive", 16, "TextSecondaryBrush", 1.8);
+			SetColumn(iconWrap, 0);
+			top.Children.Add(iconWrap);
 
-			StackPanel titleStack = new StackPanel();
-			titleStack.VerticalAlignment = VerticalAlignment.Center;
-			TextBlock lbl = UiKit.MakeText(dm.Label, 13.5, FontWeights.SemiBold, "TextPrimaryBrush", false);
-			lbl.TextTrimming = TextTrimming.CharacterEllipsis;
-			titleStack.Children.Add(lbl);
+			StackPanel nameStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+			nameStack.Children.Add(UiKit.MakeText(d.Label, 13.5, FontWeights.SemiBold, "TextPrimaryBrush"));
+			nameStack.Children.Add(UiKit.MakeText(d.Root, 11.5, FontWeights.Regular, "TextMutedBrush", true));
+			SetColumn(nameStack, 1);
+			top.Children.Add(nameStack);
 
-			TextBlock rootText = UiKit.MakeText(dm.Root, 11.5, FontWeights.Normal, "TextMutedBrush", true);
-			titleStack.Children.Add(rootText);
-			SetColumn(titleStack, 1);
-			top.Children.Add(titleStack);
-
-			Border badge;
-			if (!dm.Ready)
-				badge = UiKit.MakeStatusBadge("Unavailable", "critical");
-			else if (dm.LowSpace)
-				badge = UiKit.MakeStatusBadge("Low space", "warning");
-			else
-				badge = UiKit.MakeStatusBadge("Healthy", "success");
-			badge.Margin = new Thickness(8, 0, 0, 0);
+			Border badge = UiKit.MakeStatusBadge(
+				!d.Ready ? "Unavailable" : (d.LowSpace ? "Needs attention" : "Healthy"),
+				!d.Ready ? "critical" : (d.LowSpace ? "warning" : "success"));
+			badge.VerticalAlignment = VerticalAlignment.Center;
 			SetColumn(badge, 2);
 			top.Children.Add(badge);
-
 			stack.Children.Add(top);
 
-			if (dm.Ready)
+			if (d.Ready)
 			{
-				// Usage bar
-				string barKey = dm.LowSpace ? "ChartWarningBrush" : barColors[i % barColors.Length];
-				Border bar = UiKit.MakeUsageBar(dm.UsedPercent / 100.0, barKey, 7);
-				bar.Margin = new Thickness(0, 12, 0, 8);
-				stack.Children.Add(bar);
+				string barKey = d.LowSpace ? "WarningFgBrush" : "SuccessFgBrush";
+				stack.Children.Add(UiKit.MakeUsageBar(d.UsedPercent / 100.0, barKey, 6));
 
-				// Free / used readout
-				Grid stats = new Grid();
-				stats.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-				stats.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-				TextBlock freeText = UiKit.MakeText(AppServices.FormatGiB(dm.FreeBytes) + " free", 12, FontWeights.Medium, "TextPrimaryBrush", true);
-				SetColumn(freeText, 0);
-				stats.Children.Add(freeText);
-
-				TextBlock capText = UiKit.MakeText(AppServices.FormatGiB(dm.UsedBytes) + " / " + AppServices.FormatGiB(dm.TotalBytes), 11.5, FontWeights.Normal, "TextMutedBrush", true);
-				SetColumn(capText, 1);
-				stats.Children.Add(capText);
-
-				stack.Children.Add(stats);
+				Grid foot = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+				foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+				foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+				foot.Children.Add(UiKit.MakeText(AppServices.FormatGiB(d.FreeBytes) + " free", 12, FontWeights.Medium, "TextPrimaryBrush", true));
+				TextBlock usedTot = UiKit.MakeText(AppServices.FormatGiB(d.UsedBytes) + " / " + AppServices.FormatGiB(d.TotalBytes), 11.5, FontWeights.Regular, "TextMutedBrush", true);
+				SetColumn(usedTot, 1);
+				foot.Children.Add(usedTot);
+				stack.Children.Add(foot);
 			}
 			else
 			{
-				TextBlock unavail = UiKit.MakeText(string.IsNullOrEmpty(dm.StatusMessage) ? "Drive not ready" : dm.StatusMessage, 12, FontWeights.Normal, "TextMutedBrush", false);
-				unavail.Margin = new Thickness(0, 8, 0, 0);
-				unavail.TextWrapping = TextWrapping.Wrap;
-				stack.Children.Add(unavail);
+				stack.Children.Add(UiKit.MakeText(d.StatusMessage ?? "Drive not ready.", 12, FontWeights.Regular, "TextMutedBrush"));
 			}
 
 			card.Child = stack;
-			_drivesListHost.Children.Add(card);
+			string rootKey = d.Root;
+			card.MouseLeftButtonUp += delegate
+			{
+				_selectedDriveRoot = string.Equals(_selectedDriveRoot, rootKey, StringComparison.OrdinalIgnoreCase) ? string.Empty : rootKey;
+				PopulateDriveCombo();
+				RenderDrives();
+				RenderFolders();
+			};
+			_drivesHost.Children.Add(card);
+		}
+	}
+
+	private void RenderRecommendations()
+	{
+		_attentionHost.Children.Clear();
+		List<UIElement> recs = new List<UIElement>();
+
+		// 1. Low-space drives (real measurements only)
+		for (int i = 0; i < _drives.Count; i++)
+		{
+			DriveMetric d = _drives[i];
+			if (d.Ready && d.LowSpace)
+			{
+				recs.Add(BuildRecRow(
+					"alert-triangle", "WarningFgBrush",
+					d.Root + " is running low on space",
+					string.Format(CultureInfo.InvariantCulture, "{0} remaining out of {1} ({2:F1}% free).", AppServices.FormatGiB(d.FreeBytes), AppServices.FormatGiB(d.TotalBytes), d.FreePercent),
+					"Find what's using space",
+					delegate { Action h = StartRecoveryRequested; if (h != null) h(); else RaiseNavigate("Cleanup"); }));
+			}
 		}
 
-		if (lowRoots.Count > 0)
+		// 2. Large developer folders (if report has classified dev/review items >= 500 MiB)
+		if (_report != null && _report.Rows != null)
 		{
-			_lowSpaceText.Text = lowRoots.Count == 1
-				? lowRoots[0] + " is running low on free space."
-				: string.Join(", ", lowRoots.ToArray()) + " are running low on free space.";
-			_lowSpaceBanner.Visibility = Visibility.Visible;
+			long devTotal = _report.Rows
+				.Where(r => !r.Removed && r.Artifact != null &&
+					(r.Artifact.Classification == ArtifactClass.Regenerable || r.Artifact.Classification == ArtifactClass.PossiblyRegenerable))
+				.Sum(r => r.SizeBytes);
+			if (devTotal >= 500L * 1024L * 1024L)
+			{
+				recs.Add(BuildRecRow(
+					"code-2", "InfoFgBrush",
+					"Large development folders found",
+					Analysis.Format(devTotal) + " in regenerable project outputs or dependencies.",
+					"Review developer files",
+					delegate { RaiseNavigate("Developer"); }));
+			}
+
+			// 3. Significant growth since previous scan (>= 1 GiB)
+			ReportFolderRow biggestGrowth = _report.Rows
+				.Where(r => !r.Removed && r.HasPrevious && r.DeltaBytes >= 1024L * 1024L * 1024L)
+				.OrderByDescending(r => r.DeltaBytes)
+				.FirstOrDefault();
+			if (biggestGrowth != null)
+			{
+				recs.Add(BuildRecRow(
+					"trending-up", "TextPrimaryBrush",
+					biggestGrowth.Name + " grew by " + AppServices.FormatSignedBytes(biggestGrowth.DeltaBytes),
+					biggestGrowth.Path + " expanded since the previous snapshot.",
+					"See what grew",
+					delegate { RaiseNavigate("History"); }));
+			}
+
+			// 4. Outdated scan (> 14 days old)
+			if (_report.LastScanUtc.HasValue && (DateTime.UtcNow - _report.LastScanUtc.Value).TotalDays > 14)
+			{
+				recs.Add(BuildRecRow(
+					"clock", "TextMutedBrush",
+					"Your latest report is over 2 weeks old",
+					"Run a fresh read-only scan to update folder sizes and growth comparisons.",
+					"Scan now",
+					delegate { Action h = ScanRequested; if (h != null) h(); }));
+			}
 		}
-		else
+
+		if (recs.Count == 0)
 		{
-			_lowSpaceBanner.Visibility = Visibility.Collapsed;
+			_attentionCard.Visibility = Visibility.Collapsed;
+			return;
 		}
+
+		// Limit to the 3 most useful recommendations
+		for (int i = 0; i < Math.Min(3, recs.Count); i++)
+			_attentionHost.Children.Add(recs[i]);
+		_attentionCard.Visibility = Visibility.Visible;
+	}
+
+	private static UIElement BuildRecRow(string icon, string iconBrushKey, string title, string detail, string actionLabel, Action onClick)
+	{
+		Border b = new Border();
+		b.CornerRadius = DesignTokens.RadiusInput;
+		b.Padding = new Thickness(12, 10, 12, 10);
+		b.Margin = new Thickness(0, 0, 0, 6);
+		b.SetResourceReference(Border.BackgroundProperty, "SurfaceSecondaryBrush");
+
+		Grid g = new Grid();
+		g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+		FrameworkElement ico = IconLibrary.CreateIconElement(icon, 16, iconBrushKey, 1.9);
+		ico.VerticalAlignment = VerticalAlignment.Center;
+		ico.Margin = new Thickness(0, 0, 12, 0);
+		SetColumn(ico, 0);
+		g.Children.Add(ico);
+
+		StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+		sp.Children.Add(UiKit.MakeText(title, 13, FontWeights.SemiBold, "TextPrimaryBrush"));
+		TextBlock d = UiKit.MakeText(detail, 12, FontWeights.Regular, "TextSecondaryBrush");
+		d.TextTrimming = TextTrimming.CharacterEllipsis;
+		sp.Children.Add(d);
+		SetColumn(sp, 1);
+		g.Children.Add(sp);
+
+		Button btn = UiKit.MakeSecondaryButton(actionLabel, null, delegate { if (onClick != null) onClick(); });
+		btn.Height = 32;
+		btn.Margin = new Thickness(12, 0, 0, 0);
+		SetColumn(btn, 2);
+		g.Children.Add(btn);
+
+		b.Child = g;
+		return b;
+	}
+
+	private void OnDriveComboChanged(object sender, SelectionChangedEventArgs e)
+	{
+		if (_suppressDriveEvents) return;
+		string sel = _driveFilterCombo.SelectedItem as string;
+		_selectedDriveRoot = (string.IsNullOrEmpty(sel) || sel == "All drives") ? string.Empty : sel;
+		RenderDrives();
+		RenderFolders();
 	}
 
 	private void RenderFolders()
 	{
-		_foldersListHost.Children.Clear();
-		_foldersFooterNote.Visibility = Visibility.Collapsed;
-
+		_foldersHost.Children.Clear();
 		if (_report == null || _report.Rows == null || _report.Rows.Count == 0)
 		{
-			_tableHeaderRow.Visibility = Visibility.Collapsed;
-			_foldersListHost.Visibility = Visibility.Collapsed;
-			_foldersEmptyHost.Visibility = Visibility.Visible;
-			_foldersEmptyHost.Content = UiKit.MakeEmptyState(
+			_foldersHost.Children.Add(UiKit.MakeEmptyState(
 				"folder",
 				"No folder scan yet",
-				"Run your first scan to inspect largest folders and compare growth over time.",
+				"Click Scan now above to inspect your largest folders and track growth over time. Scanning is strictly read-only.",
 				"Scan now",
-				delegate
-				{
-					Action h = ScanRequested;
-					if (h != null) h();
-				});
+				delegate { Action h = ScanRequested; if (h != null) h(); }));
+			_skippedNote.Visibility = Visibility.Collapsed;
 			return;
 		}
 
+		string q = (_folderSearchBox.Text ?? string.Empty).Trim();
 		IEnumerable<ReportFolderRow> query = _report.Rows.Where(r => !r.Removed);
 		if (!string.IsNullOrEmpty(_selectedDriveRoot))
 			query = query.Where(r => string.Equals(r.DriveRoot, _selectedDriveRoot, StringComparison.OrdinalIgnoreCase));
+		if (q.Length > 0)
+			query = query.Where(r => (r.Name != null && r.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) ||
+									 (r.Path != null && r.Path.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0));
 
-		string search = _searchBox.Text != null ? _searchBox.Text.Trim() : string.Empty;
-		if (search.Length > 0)
-		{
-			query = query.Where(r =>
-				(!string.IsNullOrEmpty(r.Name) && r.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0) ||
-				(!string.IsNullOrEmpty(r.Path) && r.Path.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0));
-		}
+		bool byGrowth = _sortControl.SelectedIndex == 1;
+		List<ReportFolderRow> items = (byGrowth
+			? query.OrderByDescending(r => r.DeltaBytes).ThenByDescending(r => r.SizeBytes)
+			: query.OrderByDescending(r => r.SizeBytes))
+			.Take(10)
+			.ToList();
 
-		bool sortByGrowth = (_sortToggle.SelectedIndex == 1);
-		List<ReportFolderRow> rows;
-		if (sortByGrowth)
+		if (items.Count == 0)
 		{
-			rows = query
-				.OrderByDescending(r => r.HasPrevious ? r.DeltaBytes : long.MinValue)
-				.ThenByDescending(r => r.SizeBytes)
-				.Take(MaxVisibleFolders)
-				.ToList();
-		}
-		else
-		{
-			rows = query
-				.OrderByDescending(r => r.SizeBytes)
-				.Take(MaxVisibleFolders)
-				.ToList();
-		}
-
-		if (rows.Count == 0)
-		{
-			_tableHeaderRow.Visibility = Visibility.Collapsed;
-			_foldersListHost.Visibility = Visibility.Collapsed;
-			_foldersEmptyHost.Visibility = Visibility.Visible;
-			_foldersEmptyHost.Content = UiKit.MakeEmptyState(
+			_foldersHost.Children.Add(UiKit.MakeEmptyState(
 				"search",
 				"No matching folders",
-				search.Length > 0
-					? "Try a different search term or clear the drive filter."
-					: "No scanned folders are listed for this drive yet.",
-				null,
-				null);
+				"Try clearing the search box or switching to All drives.",
+				null, null));
 			return;
 		}
 
-		_tableHeaderRow.Visibility = Visibility.Visible;
-		_foldersListHost.Visibility = Visibility.Visible;
-		_foldersEmptyHost.Visibility = Visibility.Collapsed;
-
 		string[] pastelKeys = DesignTokens.PastelFolderKeys();
-		for (int i = 0; i < rows.Count; i++)
+		for (int i = 0; i < items.Count; i++)
 		{
-			ReportFolderRow row = rows[i];
-			string badgeBrush = pastelKeys[i % pastelKeys.Length];
-			_foldersListHost.Children.Add(BuildFolderRow(row, badgeBrush, i == rows.Count - 1));
+			ReportFolderRow r = items[i];
+			Border row = new Border();
+			row.Height = 52;
+			row.Padding = new Thickness(8, 0, 8, 0);
+			row.BorderThickness = new Thickness(0, 0, 0, i == items.Count - 1 ? 0 : 1);
+			row.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+			row.Background = Brushes.Transparent;
+			row.Cursor = Cursors.Hand;
+
+			Grid g = new Grid();
+			g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+			g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(108) });
+			g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
+			g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+
+			StackPanel left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+			FrameworkElement badge = UiKit.MakeFolderIconBadge(pastelKeys[i % pastelKeys.Length], 30);
+			badge.Margin = new Thickness(0, 0, 12, 0);
+			left.Children.Add(badge);
+
+			StackPanel txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+			txt.Children.Add(UiKit.MakeText(r.Name, 13.5, FontWeights.Medium, "TextPrimaryBrush"));
+			TextBlock parent = UiKit.MakeText(AppServices.SafeParent(r.Path), 11, FontWeights.Regular, "TextMutedBrush");
+			parent.TextTrimming = TextTrimming.CharacterEllipsis;
+			txt.Children.Add(parent);
+			left.Children.Add(txt);
+			SetColumn(left, 0);
+			g.Children.Add(left);
+
+			TextBlock sz = UiKit.MakeText(Analysis.Format(r.SizeBytes), 13.5, FontWeights.Medium, "TextPrimaryBrush", true);
+			sz.HorizontalAlignment = HorizontalAlignment.Right;
+			sz.VerticalAlignment = VerticalAlignment.Center;
+			SetColumn(sz, 1);
+			g.Children.Add(sz);
+
+			string chgText = r.HasPrevious ? AppServices.FormatSignedBytes(r.DeltaBytes) : "—";
+			string chgKey = !r.HasPrevious ? "TextMutedBrush" : (r.DeltaBytes > 0 ? "WarningFgBrush" : (r.DeltaBytes < 0 ? "SuccessFgBrush" : "TextMutedBrush"));
+			TextBlock chg = UiKit.MakeText(chgText, 12.5, FontWeights.Regular, chgKey, true);
+			chg.HorizontalAlignment = HorizontalAlignment.Right;
+			chg.VerticalAlignment = VerticalAlignment.Center;
+			SetColumn(chg, 2);
+			g.Children.Add(chg);
+
+			StackPanel acts = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+			string p = r.Path;
+			Button analyzeBtn = UiKit.MakeIconButton("search", "Analyze folder inside Explore storage", delegate
+			{
+				Action<string> h = AnalyzeFolderRequested;
+				if (h != null) h(p);
+			});
+			analyzeBtn.Width = 30; analyzeBtn.Height = 30;
+			acts.Children.Add(analyzeBtn);
+
+			Button openBtn = UiKit.MakeIconButton("external-link", _isDemoMode ? "Disabled in sample data mode" : "Open in File Explorer", delegate
+			{
+				if (!_isDemoMode) AppServices.RevealInExplorer(p);
+			});
+			openBtn.Width = 30; openBtn.Height = 30;
+			openBtn.IsEnabled = !_isDemoMode;
+			acts.Children.Add(openBtn);
+			SetColumn(acts, 3);
+			g.Children.Add(acts);
+
+			row.Child = g;
+			row.MouseEnter += delegate { row.SetResourceReference(Border.BackgroundProperty, "HoverBrush"); };
+			row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
+			row.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+			{
+				if (e.ClickCount == 2)
+				{
+					Action<string> h = AnalyzeFolderRequested;
+					if (h != null) h(p);
+				}
+			};
+			_foldersHost.Children.Add(row);
 		}
 
 		if (_report.SkippedCount > 0)
 		{
-			_foldersFooterNote.Text = string.Format(
-				CultureInfo.CurrentCulture,
-				"Note: {0:N0} protected or inaccessible folder entries were skipped during the last scan.",
-				_report.SkippedCount);
-			_foldersFooterNote.Visibility = Visibility.Visible;
+			_skippedNote.Text = _report.SkippedCount + " protected or inaccessible locations were skipped safely during this scan.";
+			_skippedNote.Visibility = Visibility.Visible;
+		}
+		else
+		{
+			_skippedNote.Visibility = Visibility.Collapsed;
 		}
 	}
 
-	private FrameworkElement BuildFolderRow(ReportFolderRow row, string folderBrushKey, bool isLast)
+	internal void SetScanningState(bool scanning, long filesScanned)
 	{
-		Border container = new Border();
-		container.MinHeight = DesignTokens.TableRowHeight;
-		container.Padding = new Thickness(10, 6, 10, 6);
-		container.Background = Brushes.Transparent;
-		container.Cursor = Cursors.Hand;
-		container.BorderThickness = new Thickness(0, 0, 0, isLast ? 0 : 1);
-		container.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
-		AutomationProperties.SetName(container, row.Name + ", " + Analysis.Format(row.SizeBytes));
-
-		container.MouseEnter += delegate { container.SetResourceReference(Border.BackgroundProperty, "HoverBrush"); };
-		container.MouseLeave += delegate { container.Background = Brushes.Transparent; };
-
-		string capturedPath = row.Path;
-		container.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+		_isScanning = scanning;
+		_scanMenuBtn.IsEnabled = !scanning;
+		if (scanning)
 		{
-			if (e.ClickCount == 2 && !string.IsNullOrEmpty(capturedPath))
-			{
-				Action<string> h = AnalyzeFolderRequested;
-				if (h != null) h(capturedPath);
-				e.Handled = true;
-			}
-		};
-
-		Grid g = new Grid();
-		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
-		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
-		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
-
-		// Col 0: Folder icon badge + name + path
-		Grid info = new Grid();
-		info.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-		info.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-		Border folderBadge = UiKit.MakeFolderIconBadge(folderBrushKey, 34);
-		folderBadge.Margin = new Thickness(0, 0, 12, 0);
-		SetColumn(folderBadge, 0);
-		info.Children.Add(folderBadge);
-
-		StackPanel textStack = new StackPanel();
-		textStack.VerticalAlignment = VerticalAlignment.Center;
-		TextBlock nameBlock = UiKit.MakeText(row.Name, 13.5, FontWeights.Medium, "TextPrimaryBrush", false);
-		nameBlock.TextTrimming = TextTrimming.CharacterEllipsis;
-		textStack.Children.Add(nameBlock);
-
-		string parentPath = AppServices.SafeParent(row.Path);
-		if (!string.IsNullOrEmpty(parentPath))
-		{
-			TextBlock pathBlock = UiKit.MakeText(parentPath, 11.5, FontWeights.Normal, "TextMutedBrush", false);
-			pathBlock.TextTrimming = TextTrimming.CharacterEllipsis;
-			textStack.Children.Add(pathBlock);
+			_scanProgressText.Text = filesScanned > 0 ? "Scanning... " + filesScanned.ToString("N0", CultureInfo.InvariantCulture) + " files" : "Starting scan...";
+			_scanProgressText.Visibility = Visibility.Visible;
+			StackPanel sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+			sp.Children.Add(IconLibrary.CreateIconElement("square", 14, "PrimaryBtnFgBrush", 2.0));
+			TextBlock t = new TextBlock { Text = "Cancel scan", Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+			sp.Children.Add(t);
+			_scanBtn.Content = sp;
 		}
-		SetColumn(textStack, 1);
-		info.Children.Add(textStack);
-
-		SetColumn(info, 0);
-		g.Children.Add(info);
-
-		// Col 1: Size
-		TextBlock sizeBlock = UiKit.MakeText(Analysis.Format(row.SizeBytes), 13, FontWeights.Medium, "TextPrimaryBrush", true);
-		sizeBlock.VerticalAlignment = VerticalAlignment.Center;
-		sizeBlock.TextAlignment = TextAlignment.Right;
-		SetColumn(sizeBlock, 1);
-		g.Children.Add(sizeBlock);
-
-		// Col 2: Signed delta
-		string deltaText = "—";
-		string deltaColor = "TextMutedBrush";
-		if (row.HasPrevious)
+		else
 		{
-			deltaText = AppServices.FormatSignedBytes(row.DeltaBytes);
-			if (row.DeltaBytes < 0)
-				deltaColor = "SuccessFgBrush";
-			else if (row.DeltaBytes > 0)
-				deltaColor = "WarningFgBrush";
+			_scanProgressText.Visibility = Visibility.Collapsed;
+			StackPanel sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+			sp.Children.Add(IconLibrary.CreateIconElement("refresh-cw", 15, "PrimaryBtnFgBrush", 2.0));
+			TextBlock t = new TextBlock { Text = "Scan now", Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+			sp.Children.Add(t);
+			_scanBtn.Content = sp;
 		}
-		TextBlock deltaBlock = UiKit.MakeText(deltaText, 12.5, FontWeights.Normal, deltaColor, true);
-		deltaBlock.VerticalAlignment = VerticalAlignment.Center;
-		deltaBlock.TextAlignment = TextAlignment.Right;
-		SetColumn(deltaBlock, 2);
-		g.Children.Add(deltaBlock);
+	}
 
-		// Col 3: Action buttons
-		StackPanel actions = new StackPanel();
-		actions.Orientation = Orientation.Horizontal;
-		actions.HorizontalAlignment = HorizontalAlignment.Right;
-		actions.VerticalAlignment = VerticalAlignment.Center;
+	internal void FocusSearch()
+	{
+		_folderSearchBox.Focus();
+		_folderSearchBox.SelectAll();
+	}
 
-		Button analyzeBtn = UiKit.MakeIconButton("compass", "Analyze in Storage Explorer", delegate
-		{
-			Action<string> h = AnalyzeFolderRequested;
-			if (h != null && !string.IsNullOrEmpty(capturedPath))
-				h(capturedPath);
-		});
-		analyzeBtn.Width = 32;
-		analyzeBtn.Height = 32;
-		actions.Children.Add(analyzeBtn);
+	internal FrameworkElement GetSpotlightTarget(string key)
+	{
+		if (key == "dashboard.metrics") return _metricsGrid;
+		if (key == "dashboard.drives") return _drivesHost;
+		if (key == "dashboard.scan") return _scanBtn;
+		if (key == "dashboard.folders") return _foldersHost;
+		return null;
+	}
 
-		Button openBtn = UiKit.MakeIconButton("external-link", "Open in File Explorer", delegate
-		{
-			AppServices.RevealInExplorer(capturedPath);
-		});
-		openBtn.Width = 32;
-		openBtn.Height = 32;
-		openBtn.Margin = new Thickness(4, 0, 0, 0);
-		actions.Children.Add(openBtn);
-
-		SetColumn(actions, 3);
-		g.Children.Add(actions);
-
-		container.Child = g;
-		return container;
+	private void RaiseNavigate(string page)
+	{
+		Action<string> h = NavigateRequested;
+		if (h != null) h(page);
 	}
 
 	private static TextBlock FindSubtitle(Grid header)
 	{
-		if (header == null || header.Children.Count == 0)
-			return null;
-		StackPanel left = header.Children[0] as StackPanel;
-		if (left != null && left.Children.Count >= 2)
-			return left.Children[1] as TextBlock;
+		if (header == null || header.Children.Count == 0) return null;
+		StackPanel sp = header.Children[0] as StackPanel;
+		if (sp != null && sp.Children.Count >= 2)
+			return sp.Children[1] as TextBlock;
 		return null;
 	}
 }

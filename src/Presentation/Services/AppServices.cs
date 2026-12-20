@@ -82,6 +82,21 @@ internal sealed class ReportDataset
 	internal Dictionary<string, long> DriveReportedTotals = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 }
 
+internal sealed class AggregateStorageSummary
+{
+	internal int ReadyDriveCount;
+	internal int LowDriveCount;
+	internal long TotalBytes;
+	internal long FreeBytes;
+	internal long UsedBytes;
+	internal double FreePercent;
+	internal double UsedPercent;
+	internal bool AggregateIsLow;
+	internal bool HasGrowthData;
+	internal double GrowthWeekBytes;
+	internal string AvailabilitySubtitle;
+}
+
 internal static class AppServices
 {
 	internal const string ScanMutexName = @"Local\StorageWatchReport";
@@ -475,6 +490,175 @@ internal static class AppServices
 		}
 	}
 
+	internal static AggregateStorageSummary ComputeAggregateSummary(IList<DriveMetric> drives, int lowThresholdPercent)
+	{
+		AggregateStorageSummary agg = new AggregateStorageSummary();
+		if (drives == null)
+		{
+			agg.AvailabilitySubtitle = "No drives available";
+			return agg;
+		}
+
+		double growthSum = 0;
+		bool anyGrowth = false;
+
+		for (int i = 0; i < drives.Count; i++)
+		{
+			DriveMetric d = drives[i];
+			if (!d.Ready) continue;
+			agg.ReadyDriveCount++;
+			agg.TotalBytes += d.TotalBytes;
+			agg.FreeBytes += d.FreeBytes;
+			agg.UsedBytes += d.UsedBytes;
+			if (d.LowSpace) agg.LowDriveCount++;
+			if (d.GrowthWeekBytes.HasValue)
+			{
+				growthSum += d.GrowthWeekBytes.Value;
+				anyGrowth = true;
+			}
+		}
+
+		if (agg.ReadyDriveCount == 0 || agg.TotalBytes <= 0)
+		{
+			agg.AvailabilitySubtitle = "No ready drives";
+			return agg;
+		}
+
+		agg.FreePercent = agg.FreeBytes * 100.0 / agg.TotalBytes;
+		agg.UsedPercent = agg.UsedBytes * 100.0 / agg.TotalBytes;
+		agg.AggregateIsLow = agg.FreePercent < lowThresholdPercent;
+		agg.HasGrowthData = anyGrowth;
+		agg.GrowthWeekBytes = growthSum;
+
+		// Clearly separate aggregate free-space percentage from individual drive warnings!
+		if (agg.ReadyDriveCount == 1)
+		{
+			agg.AvailabilitySubtitle = agg.AggregateIsLow
+				? string.Format(CultureInfo.InvariantCulture, "{0:F1}% free · Needs attention", agg.FreePercent)
+				: string.Format(CultureInfo.InvariantCulture, "{0:F1}% free · Healthy", agg.FreePercent);
+		}
+		else if (agg.AggregateIsLow)
+		{
+			agg.AvailabilitySubtitle = string.Format(CultureInfo.InvariantCulture, "{0:F1}% free overall · Low space", agg.FreePercent);
+		}
+		else if (agg.LowDriveCount > 0)
+		{
+			agg.AvailabilitySubtitle = string.Format(CultureInfo.InvariantCulture,
+				"{0:F1}% free across {1} drives · {2} needs attention",
+				agg.FreePercent, agg.ReadyDriveCount, agg.LowDriveCount);
+		}
+		else
+		{
+			agg.AvailabilitySubtitle = string.Format(CultureInfo.InvariantCulture,
+				"{0:F1}% free across {1} drives", agg.FreePercent, agg.ReadyDriveCount);
+		}
+		return agg;
+	}
+
+	internal static string ExplainCleanupIneligibility(ReportFolderRow row, string[] cleanupRoots)
+	{
+		if (row == null) return "No folder selected.";
+		if (row.Removed) return "This folder no longer appeared in the latest scan.";
+		if (row.Artifact != null)
+		{
+			if (row.Artifact.Classification == ArtifactClass.Protected)
+				return "This location is protected by safety policy (system files, database, Git history, or virtual disk).";
+			if (row.Artifact.Classification == ArtifactClass.ApplicationManaged)
+				return "This folder belongs to an application that manages its own storage. Use the app's built-in cleanup tools.";
+			if (row.Artifact.Classification == ArtifactClass.SharedCache)
+				return "This cache is shared across multiple projects. Removing it may affect unrelated builds.";
+		}
+		if (!Policy.Local(row.Path))
+			return "Only local fixed-drive folders can be reviewed for Recycle Bin cleanup.";
+		if (cleanupRoots == null || cleanupRoots.Length == 0)
+			return "No allowed project folders have been configured yet. Add a project folder below to enable safe review.";
+		bool insideAny = false;
+		for (int i = 0; i < cleanupRoots.Length; i++)
+		{
+			if (Policy.Local(cleanupRoots[i]) && Policy.Inside(row.Path, cleanupRoots[i]))
+			{
+				insideAny = true;
+				break;
+			}
+		}
+		if (!insideAny)
+			return "This location is not inside your approved project folders list.";
+		string name = row.Kind == "Node" ? "node_modules"
+			: row.Kind == "Rust" ? "target"
+			: row.Kind == "Next.js" ? ".next"
+			: null;
+		if (name == null)
+			return "This folder may contain personal files. Storage Watch only enables direct Recycle Bin actions for verified regenerable build outputs.";
+		return "The required project manifest (package.json or Cargo.toml) was not found, or the folder changed since the last scan.";
+	}
+
+	internal static bool ValidateAllowedProjectRoot(string path, out string error)
+	{
+		error = null;
+		if (string.IsNullOrWhiteSpace(path))
+		{
+			error = "Choose a folder path first.";
+			return false;
+		}
+		string trimmed = path.Trim().TrimEnd('\\');
+		if (trimmed.Length <= 2 && trimmed.EndsWith(":", StringComparison.Ordinal))
+		{
+			error = "Approving an entire drive root is too broad. Choose a specific project directory instead.";
+			return false;
+		}
+		if (!Policy.Local(trimmed))
+		{
+			error = "Choose a valid local fixed-drive folder path (no network shares or invalid characters).";
+			return false;
+		}
+		string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+		if (!string.IsNullOrEmpty(userProfile) &&
+			trimmed.Equals(userProfile.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+		{
+			error = "Approving your entire user profile folder is too broad. Choose a specific project subfolder (for example, Projects).";
+			return false;
+		}
+		foreach (Environment.SpecialFolder sf in new Environment.SpecialFolder[]
+		{
+			Environment.SpecialFolder.Windows,
+			Environment.SpecialFolder.ProgramFiles,
+			Environment.SpecialFolder.ProgramFilesX86,
+			Environment.SpecialFolder.CommonApplicationData,
+			Environment.SpecialFolder.LocalApplicationData,
+			Environment.SpecialFolder.ApplicationData
+		})
+		{
+			string prot = Environment.GetFolderPath(sf);
+			if (!string.IsNullOrEmpty(prot) && (trimmed.Equals(prot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || Policy.Inside(trimmed, prot)))
+			{
+				error = "System and application data directories cannot be approved for cleanup.";
+				return false;
+			}
+		}
+		return true;
+	}
+
+	internal static void SaveCleanupRoots(IEnumerable<string> roots)
+	{
+		List<string> clean = new List<string>();
+		if (roots != null)
+		{
+			foreach (string raw in roots)
+			{
+				if (string.IsNullOrWhiteSpace(raw)) continue;
+				string t = raw.Trim();
+				string err;
+				if (!ValidateAllowedProjectRoot(t, out err))
+					throw new InvalidOperationException(err);
+				if (!clean.Contains(t, StringComparer.OrdinalIgnoreCase))
+					clean.Add(t);
+			}
+		}
+		Policy.WriteTextAtomic(Policy.Roots,
+			clean.Count == 0 ? string.Empty : (string.Join(Environment.NewLine, clean.ToArray()) + Environment.NewLine),
+			new UTF8Encoding(false));
+	}
+
 	internal static bool CheckCleanupEligibility(string path, string kind)
 	{
 		try
@@ -518,7 +702,7 @@ internal static class AppServices
 	internal static string FormatGiB(long bytes)
 	{
 		double gib = bytes / History.BytesPerGiB;
-		if (gib >= 100) return gib.ToString("F0", CultureInfo.InvariantCulture) + " GiB";
+		if (gib >= 100) return gib.ToString("N0", CultureInfo.InvariantCulture) + " GiB";
 		return gib.ToString("F1", CultureInfo.InvariantCulture) + " GiB";
 	}
 
@@ -595,49 +779,7 @@ internal static class AppServices
 
 	internal static bool TryConfigureScheduledTask(bool enable, int hour, out string message)
 	{
-		try
-		{
-			string script = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "schedule.ps1");
-			if (!File.Exists(script))
-			{
-				string repoCandidate = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "schedule.ps1"));
-				if (File.Exists(repoCandidate))
-					script = repoCandidate;
-			}
-			if (!File.Exists(script))
-			{
-				message = "schedule.ps1 was not found next to the application. You can run it from the Storage Watch package folder.";
-				return false;
-			}
-
-			string mode = enable ? "Enable" : "Disable";
-			string timeArg = string.Format(CultureInfo.InvariantCulture, "{0:00}:00", Math.Max(0, Math.Min(23, hour)));
-			string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -Mode " + mode + " -At " + timeArg;
-			ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", args);
-			psi.UseShellExecute = false;
-			psi.CreateNoWindow = true;
-			psi.RedirectStandardOutput = true;
-			psi.RedirectStandardError = true;
-			using (Process proc = Process.Start(psi))
-			{
-				string stderr = proc.StandardError.ReadToEnd();
-				proc.WaitForExit(15000);
-				if (proc.ExitCode == 0)
-				{
-					message = enable
-						? "Daily scheduled check enabled for " + timeArg + "."
-						: "Daily scheduled check disabled.";
-					return true;
-				}
-				message = string.IsNullOrEmpty(stderr) ? "Could not update the scheduled task." : stderr.Trim();
-				return false;
-			}
-		}
-		catch (Exception ex)
-		{
-			message = ex.Message;
-			return false;
-		}
+		return SchedulerService.Apply(enable, hour, out message);
 	}
 
 	internal static void SaveCsvWithDialog(Window owner, string suggestedName, IList<string> headers, IList<string[]> rows)

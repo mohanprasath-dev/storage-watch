@@ -10,8 +10,9 @@ using System.Windows.Media;
 using System.Windows.Shell;
 
 // Main Storage Watch v3.0 WPF desktop application shell.
-// Hosts native WindowChrome title bar, collapsible NavigationRail, all 9 redesigned views,
-// Ctrl+K Global Search, NotificationToast host, interactive TutorialOverlay, Onboarding & v2->v3 Upgrade welcome.
+// Hosts native WindowChrome title bar, grouped NavigationRail, all redesigned views,
+// 6-step Guided Storage Recovery Wizard, isolated Demo Mode, Ctrl+K Global Search,
+// live TutorialOverlay, NotificationToast host, and Onboarding / Upgrade welcome flow.
 internal sealed class MainWindow : Window
 {
 	private const int CurrentOnboardingVersion = 3;
@@ -24,6 +25,7 @@ internal sealed class MainWindow : Window
 	private readonly NavigationRail _rail;
 	private readonly ContentControl _pageHost;
 	private readonly StackPanel _upgradeBannerHost;
+	private readonly Border _demoBanner;
 	private readonly GlobalSearchOverlay _searchOverlay;
 	private readonly TutorialOverlay _tutorialOverlay;
 	private readonly Grid _onboardingHost;
@@ -38,6 +40,7 @@ internal sealed class MainWindow : Window
 	private readonly HistoryView _historyView;
 	private readonly SettingsView _settingsView;
 	private readonly HelpView _helpView;
+	private readonly RecoveryWizardView _recoveryView;
 
 	private readonly TrayService _trayService;
 
@@ -45,6 +48,8 @@ internal sealed class MainWindow : Window
 	private readonly List<string> _navForward = new List<string>();
 	private string _currentPage = "Overview";
 	private bool _isScanning;
+	private bool _isDemoMode;
+	private DemoEnvironment _demoEnv;
 	private CancellationTokenSource _scanCts;
 	private bool _forceExit;
 	private string _savedThemeBeforeTutorial;
@@ -55,8 +60,8 @@ internal sealed class MainWindow : Window
 		_drives = initialDrives ?? new List<DriveMetric>();
 
 		Title = "Storage Watch";
-		Width = 1360;
-		Height = 820;
+		Width = 1380;
+		Height = 840;
 		MinWidth = 1024;
 		MinHeight = 640;
 		WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -78,7 +83,6 @@ internal sealed class MainWindow : Window
 		Grid rootLayer = new Grid();
 		rootLayer.SetResourceReference(Panel.BackgroundProperty, "BgBrush");
 
-		// Main shell layout
 		Grid shell = new Grid();
 		shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		shell.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -97,23 +101,34 @@ internal sealed class MainWindow : Window
 		_rail.PageSelected += delegate(string page) { NavigateTo(page, true); };
 		_rail.ExpandedChanged += delegate(bool expanded)
 		{
-			_settings.SidebarExpanded = expanded;
-			SafeSaveSettings();
+			if (!_isDemoMode)
+			{
+				_settings.SidebarExpanded = expanded;
+				SafeSaveSettings();
+			}
+			_tutorialOverlay.ForceReposition();
 		};
 		Grid.SetColumn(_rail, 0);
 		body.Children.Add(_rail);
 
 		Grid contentStack = new Grid();
 		contentStack.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+		contentStack.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		contentStack.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
+		// Isolated Sample Data Mode banner
+		_demoBanner = BuildDemoBanner();
+		_demoBanner.Visibility = Visibility.Collapsed;
+		Grid.SetRow(_demoBanner, 0);
+		contentStack.Children.Add(_demoBanner);
+
 		_upgradeBannerHost = new StackPanel();
-		Grid.SetRow(_upgradeBannerHost, 0);
+		Grid.SetRow(_upgradeBannerHost, 1);
 		contentStack.Children.Add(_upgradeBannerHost);
 
 		_pageHost = new ContentControl();
 		_pageHost.Focusable = false;
-		Grid.SetRow(_pageHost, 1);
+		Grid.SetRow(_pageHost, 2);
 		contentStack.Children.Add(_pageHost);
 
 		Grid.SetColumn(contentStack, 1);
@@ -162,6 +177,8 @@ internal sealed class MainWindow : Window
 		_historyView = new HistoryView();
 		_settingsView = new SettingsView();
 		_helpView = new HelpView();
+		_recoveryView = new RecoveryWizardView();
+		_recoveryView.SetOwnerWindow(this);
 
 		WireViewEvents();
 
@@ -181,6 +198,7 @@ internal sealed class MainWindow : Window
 			{
 				Dispatcher.BeginInvoke(new Action(delegate
 				{
+					if (_isDemoMode) return;
 					_drives = AppServices.MeasureDrives(_settings, false);
 					History.RecordCurrentFreeSpace(_settings.FreeSpaceLogDays);
 					AppServices.RecordLegacyStatus(_drives);
@@ -197,12 +215,15 @@ internal sealed class MainWindow : Window
 				}));
 			});
 
-		DesignTokens.ThemeChanged += delegate { _trayService.UpdateThemeIcon(); };
+		DesignTokens.ThemeChanged += delegate
+		{
+			_trayService.UpdateThemeIcon();
+			_tutorialOverlay.ForceReposition();
+		};
 		PreviewKeyDown += OnWindowPreviewKeyDown;
 		Closing += OnWindowClosing;
 		StateChanged += OnWindowStateChanged;
 
-		// Load report & bind initial state
 		ReloadReportAndRefresh();
 		ApplyTrayConfiguration();
 
@@ -227,12 +248,58 @@ internal sealed class MainWindow : Window
 		}
 	}
 
+	private Border BuildDemoBanner()
+	{
+		Border b = new Border();
+		b.CornerRadius = DesignTokens.RadiusInput;
+		b.Margin = new Thickness(DesignTokens.ContentPadding, 12, DesignTokens.ContentPadding, 0);
+		b.Padding = new Thickness(14, 9, 12, 9);
+		b.BorderThickness = new Thickness(1);
+		b.SetResourceReference(Border.BackgroundProperty, "BrandButterYellowBrush");
+		b.SetResourceReference(Border.BorderBrushProperty, "BorderStrongBrush");
+
+		Grid g = new Grid();
+		g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+		FrameworkElement ico = IconLibrary.CreateIconElement("eye", 16, DesignTokens.BrushFromHex(DesignTokens.CarbonBlackHex), 1.9);
+		ico.VerticalAlignment = VerticalAlignment.Center;
+		ico.Margin = new Thickness(0, 0, 10, 0);
+		Grid.SetColumn(ico, 0);
+		g.Children.Add(ico);
+
+		TextBlock txt = new TextBlock();
+		txt.Text = "Sample data mode — your real files, reports, settings, and scheduled tasks are never touched.";
+		txt.FontFamily = BrandFonts.Ui;
+		txt.FontSize = 12.5;
+		txt.FontWeight = FontWeights.SemiBold;
+		txt.VerticalAlignment = VerticalAlignment.Center;
+		txt.TextWrapping = TextWrapping.Wrap;
+		txt.Foreground = DesignTokens.BrushFromHex(DesignTokens.CarbonBlackHex);
+		Grid.SetColumn(txt, 1);
+		g.Children.Add(txt);
+
+		Button exitBtn = UiKit.MakePrimaryButton("Exit sample mode", "x", delegate { ExitDemoMode(); });
+		exitBtn.Height = 30;
+		exitBtn.Padding = new Thickness(12, 0, 12, 0);
+		exitBtn.Margin = new Thickness(12, 0, 0, 0);
+		Grid.SetColumn(exitBtn, 2);
+		g.Children.Add(exitBtn);
+
+		b.Child = g;
+		return b;
+	}
+
 	private void WireViewEvents()
 	{
 		_dashboardView.ScanRequested += StartFullScan;
+		_dashboardView.ScanDriveRequested += delegate(string drive) { StartFullScan(); };
 		_dashboardView.CancelScanRequested += CancelFullScan;
 		_dashboardView.AnalyzeFolderRequested += OpenFolderInExplorer;
 		_dashboardView.NavigateRequested += delegate(string page) { NavigateTo(page, true); };
+		_dashboardView.StartRecoveryRequested += delegate { OpenRecoveryWizard(null); };
+		_dashboardView.OpenHelpRequested += OpenContextualHelp;
 
 		_developerView.AnalyzeFolderRequested += OpenFolderInExplorer;
 		_developerView.NavigateRequested += delegate(string page) { NavigateTo(page, true); };
@@ -243,25 +310,47 @@ internal sealed class MainWindow : Window
 		_cleanupView.ScanRequested += StartFullScan;
 		_cleanupView.ToastRequested += ShowToast;
 		_cleanupView.CleanupCompleted += ReloadReportAndRefresh;
+		_cleanupView.StartRecoveryRequested += delegate { OpenRecoveryWizard(null); };
+		_cleanupView.OpenHelpRequested += OpenContextualHelp;
+
+		_recoveryView.Closed += delegate { NavigateTo("Overview", false); };
+		_recoveryView.AnalyzeFolderRequested += OpenFolderInExplorer;
+		_recoveryView.NavigateRequested += delegate(string page) { NavigateTo(page, true); };
+		_recoveryView.ToastRequested += ShowToast;
+		_recoveryView.CleanupCompleted += ReloadReportAndRefresh;
 
 		_helpView.StartTourRequested += StartTourById;
+		_helpView.StartDemoRequested += EnterDemoMode;
+		_helpView.NavigateRequested += delegate(string page) { NavigateTo(page, true); };
 
 		_settingsView.SettingsSaved += delegate(Settings updated)
 		{
+			if (_isDemoMode)
+			{
+				ShowToast("Settings are read-only in sample data mode.", "info");
+				return;
+			}
 			ApplyUpdatedSettings(updated);
 			ShowToast("Settings saved.", "success");
 		};
 		_settingsView.ThemePreviewRequested += delegate(string mode)
 		{
-			_settings.ThemeMode = mode;
 			DesignTokens.SetThemeMode(mode);
-			SafeSaveSettings();
+			if (!_isDemoMode)
+			{
+				_settings.ThemeMode = mode;
+				SafeSaveSettings();
+			}
 		};
 		_settingsView.SidebarPreferenceChanged += delegate(bool expanded)
 		{
-			_settings.SidebarExpanded = expanded;
 			_rail.SetExpanded(expanded);
-			SafeSaveSettings();
+			if (!_isDemoMode)
+			{
+				_settings.SidebarExpanded = expanded;
+				SafeSaveSettings();
+			}
+			_tutorialOverlay.ForceReposition();
 		};
 		_settingsView.ReplayOnboardingRequested += delegate { ShowOnboarding(0); };
 		_settingsView.StartTourRequested += delegate { StartTourById(TutorialCatalog.MainTourId); };
@@ -269,9 +358,73 @@ internal sealed class MainWindow : Window
 		_settingsView.ToastRequested += ShowToast;
 	}
 
+	internal void EnterDemoMode()
+	{
+		if (_isScanning)
+		{
+			ShowToast("Cancel the active scan before entering sample data mode.", "warning");
+			return;
+		}
+		_demoEnv = DemoDataProvider.Create();
+		_isDemoMode = true;
+		_demoBanner.Visibility = Visibility.Visible;
+		_upgradeBannerHost.Visibility = Visibility.Collapsed;
+		PushDemoDataToViews();
+		NavigateTo("Overview", false);
+		ShowToast("Exploring sample data. Nothing here affects your real files.", "info");
+	}
+
+	internal void ExitDemoMode()
+	{
+		_isDemoMode = false;
+		_demoEnv = null;
+		_demoBanner.Visibility = Visibility.Collapsed;
+		_upgradeBannerHost.Visibility = Visibility.Visible;
+		_dashboardView.SetDemoMode(false);
+		_cleanupView.SetDemoMode(false);
+		_analyticsView.ShowDemoPreview(false);
+		PushDataToViews();
+		NavigateTo("Overview", false);
+		ShowToast("Returned to your real storage data.", "success");
+	}
+
+	internal void OpenRecoveryWizard(string initialDriveRoot)
+	{
+		if (_isDemoMode && _demoEnv != null)
+			_recoveryView.Configure(_demoEnv.Settings, _demoEnv.Drives, _demoEnv.Report, true, initialDriveRoot);
+		else
+			_recoveryView.Configure(_settings, _drives, _report, false, initialDriveRoot);
+		_currentPage = "Recovery";
+		_pageHost.Content = _recoveryView;
+	}
+
+	private void PushDemoDataToViews()
+	{
+		if (_demoEnv == null) return;
+		_titleBar.SetAlertIndicator(_demoEnv.Drives.Any(d => d.LowSpace));
+		_dashboardView.SetDemoMode(true);
+		_dashboardView.UpdateData(_demoEnv.Settings, _demoEnv.Drives, _demoEnv.Report);
+		_explorerView.UpdateSettings(_demoEnv.Settings, _demoEnv.Drives);
+		_explorerView.LoadSyntheticAnalysis(_demoEnv.ExplorerAnalysis, false);
+		_analyticsView.UpdateData(_demoEnv.Settings, _demoEnv.Drives, _demoEnv.Report);
+		_analyticsView.ShowDemoPreview(true);
+		_duplicatesView.LoadSyntheticReport(_demoEnv.Duplicates);
+		_developerView.UpdateData(_demoEnv.Settings, _demoEnv.Report);
+		_cleanupView.SetDemoMode(true);
+		_cleanupView.UpdateData(_demoEnv.Settings, _demoEnv.Report);
+		_historyView.LoadSyntheticData(_demoEnv.Snapshots, _demoEnv.Changes, _demoEnv.Settings);
+		_settingsView.LoadSettings(_demoEnv.Settings);
+		_helpView.UpdateSettings(_demoEnv.Settings);
+	}
+
 	internal void NavigateTo(string page, bool recordHistory)
 	{
 		if (string.IsNullOrEmpty(page)) page = "Overview";
+		if (string.Equals(page, "Recovery", StringComparison.OrdinalIgnoreCase))
+		{
+			OpenRecoveryWizard(null);
+			return;
+		}
 		if (recordHistory && !string.Equals(_currentPage, page, StringComparison.OrdinalIgnoreCase))
 		{
 			_navBack.Add(_currentPage);
@@ -285,7 +438,7 @@ internal sealed class MainWindow : Window
 			_pageHost.Content = _explorerView;
 		else if (string.Equals(page, "Analytics", StringComparison.OrdinalIgnoreCase))
 		{
-			_analyticsView.RefreshFromDisk(_settings, _drives);
+			if (!_isDemoMode) _analyticsView.RefreshFromDisk(_settings, _drives);
 			_pageHost.Content = _analyticsView;
 		}
 		else if (string.Equals(page, "Duplicates", StringComparison.OrdinalIgnoreCase))
@@ -298,12 +451,12 @@ internal sealed class MainWindow : Window
 			_pageHost.Content = _historyView;
 		else if (string.Equals(page, "Settings", StringComparison.OrdinalIgnoreCase))
 		{
-			_settingsView.LoadSettings(_settings);
+			_settingsView.LoadSettings(_isDemoMode && _demoEnv != null ? _demoEnv.Settings : _settings);
 			_pageHost.Content = _settingsView;
 		}
 		else if (string.Equals(page, "Help", StringComparison.OrdinalIgnoreCase))
 		{
-			_helpView.UpdateSettings(_settings);
+			_helpView.UpdateSettings(_isDemoMode && _demoEnv != null ? _demoEnv.Settings : _settings);
 			_pageHost.Content = _helpView;
 		}
 		else
@@ -312,10 +465,27 @@ internal sealed class MainWindow : Window
 			_rail.SetActive("Overview");
 			_pageHost.Content = _dashboardView;
 		}
+
+		if (_tutorialOverlay.IsActive)
+			_tutorialOverlay.ForceReposition();
+	}
+
+	private void OpenContextualHelp()
+	{
+		string topicId = HelpContent.GetTopicIdForPage(_currentPage);
+		NavigateTo("Help", true);
+		if (!string.IsNullOrEmpty(topicId))
+			_helpView.OpenArticleById(topicId);
 	}
 
 	internal void OpenFolderInExplorer(string path)
 	{
+		if (_isDemoMode)
+		{
+			NavigateTo("Explorer", true);
+			ShowToast("Sample data mode: showing example folder breakdown.", "info");
+			return;
+		}
 		NavigateTo("Explorer", true);
 		if (!string.IsNullOrEmpty(path))
 			_explorerView.AnalyzePath(path);
@@ -323,6 +493,7 @@ internal sealed class MainWindow : Window
 
 	private void ReloadReportAndRefresh()
 	{
+		if (_isDemoMode) return;
 		_drives = AppServices.MeasureDrives(_settings, false);
 		string baseline = File.Exists(AppServices.PreviousTsvPath) ? AppServices.PreviousTsvPath : null;
 		_report = AppServices.LoadReport(Scan.file, baseline, baseline != null ? "Previous scan" : string.Empty);
@@ -347,6 +518,12 @@ internal sealed class MainWindow : Window
 
 	private void StartFullScan()
 	{
+		if (_isDemoMode)
+		{
+			_dashboardView.ShowScanSummary(15, 2, 42318);
+			ShowToast("Sample data mode: simulated scan complete (no real files scanned).", "info");
+			return;
+		}
 		if (_isScanning) return;
 		_isScanning = true;
 		_scanCts = new CancellationTokenSource();
@@ -391,7 +568,12 @@ internal sealed class MainWindow : Window
 				else if (!string.IsNullOrEmpty(errorMsg))
 					ShowToast("Scan failed: " + errorMsg, "critical");
 				else
+				{
+					int folderCount = _report != null && _report.Rows != null ? _report.Rows.Count(r => !r.Removed) : 0;
+					int skipped = _report != null ? _report.SkippedCount : 0;
+					_dashboardView.ShowScanSummary(folderCount, skipped, lastCount);
 					ShowToast("Scan complete.", "success");
+				}
 			}));
 		});
 		worker.IsBackground = true;
@@ -462,6 +644,12 @@ internal sealed class MainWindow : Window
 			_onboardingHost.Children.Clear();
 			StartTourById(TutorialCatalog.MainTourId);
 		};
+		ob.StartDemoRequested += delegate
+		{
+			_onboardingHost.Visibility = Visibility.Collapsed;
+			_onboardingHost.Children.Clear();
+			EnterDemoMode();
+		};
 		ob.OpenPrivacyHelpRequested += delegate
 		{
 			_onboardingHost.Visibility = Visibility.Collapsed;
@@ -477,7 +665,7 @@ internal sealed class MainWindow : Window
 	{
 		_upgradeBannerHost.Children.Clear();
 		UpgradeWelcomeBanner banner = new UpgradeWelcomeBanner();
-		banner.Margin = new Thickness(DesignTokens.ContentPadding, 16, DesignTokens.ContentPadding, 0);
+		banner.Margin = new Thickness(DesignTokens.ContentPadding, 14, DesignTokens.ContentPadding, 0);
 		banner.StartTourRequested += delegate
 		{
 			_settings.UpgradeWelcomeDismissed = true;
@@ -498,7 +686,7 @@ internal sealed class MainWindow : Window
 	{
 		TutorialDefinition def = TutorialCatalog.FindById(tourId);
 		if (def == null) def = TutorialCatalog.GetMainTour();
-		_savedThemeBeforeTutorial = _settings.ThemeMode;
+		_savedThemeBeforeTutorial = DesignTokens.ThemeMode;
 		_tutorialOverlay.Start(def, 0);
 	}
 
@@ -544,24 +732,27 @@ internal sealed class MainWindow : Window
 		}
 		_savedThemeBeforeTutorial = null;
 
-		if (completed && def != null)
+		if (completed && def != null && !_isDemoMode)
 		{
 			if (def.Id == TutorialCatalog.MainTourId)
 				_settings.TourCompleted = true;
 			_settings.MarkTutorialCompleted(def.Id);
 			SafeSaveSettings();
 			_helpView.UpdateSettings(_settings);
-			ShowToast("Tutorial complete. Replay anytime from Help & Tutorials.", "success");
+			ShowToast("Tutorial complete. Replay anytime from Help & tutorials.", "success");
 		}
 	}
 
 	private void OnNotificationsClicked()
 	{
-		List<DriveMetric> low = _drives.Where(d => d.LowSpace).ToList();
+		List<DriveMetric> activeDrives = _isDemoMode && _demoEnv != null ? _demoEnv.Drives : _drives;
+		List<DriveMetric> low = activeDrives.Where(d => d.LowSpace).ToList();
 		if (low.Count == 0)
 			ShowToast("All monitored drives have healthy free space.", "success");
 		else
-			ShowToast("You're running low on space on " + string.Join(", ", low.Select(d => d.Root).ToArray()) + ".", "warning");
+			ShowToast(low.Count == 1
+				? low[0].Root + " needs attention (" + AppServices.FormatGiB(low[0].FreeBytes) + " free)."
+				: low.Count + " drives need attention: " + string.Join(", ", low.Select(d => d.Root).ToArray()) + ".", "warning");
 	}
 
 	private void ShowToast(string message, string tone)
@@ -574,33 +765,35 @@ internal sealed class MainWindow : Window
 	{
 		List<GlobalSearchOverlay.SearchResultItem> list = new List<GlobalSearchOverlay.SearchResultItem>();
 
-		for (int i = 0; i < NavigationRail.DefaultItems.Length; i++)
+		list.Add(new GlobalSearchOverlay.SearchResultItem
 		{
-			NavigationRail.NavItemDef nav = NavigationRail.DefaultItems[i];
-			string k = nav.Key;
-			list.Add(new GlobalSearchOverlay.SearchResultItem
-			{
-				Category = "Page",
-				Title = nav.Label,
-				Subtitle = "Go to " + nav.Label,
-				Icon = nav.Icon,
-				Execute = delegate { NavigateTo(k, true); }
-			});
-		}
-
+			Category = "Guided",
+			Title = "Help me free up space",
+			Subtitle = "Step-by-step storage recovery assistant",
+			Icon = "sparkles",
+			Execute = delegate { OpenRecoveryWizard(null); }
+		});
 		list.Add(new GlobalSearchOverlay.SearchResultItem
 		{
 			Category = "Action",
 			Title = "Scan now",
-			Subtitle = "Measure monitored fixed drives",
+			Subtitle = "Measure monitored fixed drives (read-only)",
 			Icon = "refresh-cw",
 			Execute = StartFullScan
 		});
 		list.Add(new GlobalSearchOverlay.SearchResultItem
 		{
 			Category = "Action",
+			Title = _isDemoMode ? "Exit sample data mode" : "Try with sample data",
+			Subtitle = _isDemoMode ? "Return to your real storage reports" : "Explore features safely without scanning your PC",
+			Icon = "eye",
+			Execute = delegate { if (_isDemoMode) ExitDemoMode(); else EnterDemoMode(); }
+		});
+		list.Add(new GlobalSearchOverlay.SearchResultItem
+		{
+			Category = "Action",
 			Title = "Start guided tour",
-			Subtitle = "Interactive 10-step walkthrough",
+			Subtitle = "Interactive walkthrough of Storage Watch",
 			Icon = "compass",
 			Execute = delegate { StartTourById(TutorialCatalog.MainTourId); }
 		});
@@ -613,15 +806,29 @@ internal sealed class MainWindow : Window
 			Execute = delegate
 			{
 				string next = DesignTokens.IsDark ? "Light" : "Dark";
-				_settings.ThemeMode = next;
 				DesignTokens.SetThemeMode(next);
-				SafeSaveSettings();
+				if (!_isDemoMode) { _settings.ThemeMode = next; SafeSaveSettings(); }
 			}
 		});
 
-		if (_report != null && _report.Rows != null)
+		for (int i = 0; i < NavigationRail.DefaultItems.Length; i++)
 		{
-			foreach (ReportFolderRow row in _report.Rows.Where(r => !r.Removed).OrderByDescending(r => r.SizeBytes).Take(120))
+			NavigationRail.NavItemDef nav = NavigationRail.DefaultItems[i];
+			string k = nav.Key;
+			list.Add(new GlobalSearchOverlay.SearchResultItem
+			{
+				Category = "Page",
+				Title = nav.Label,
+				Subtitle = nav.TooltipHint,
+				Icon = nav.Icon,
+				Execute = delegate { NavigateTo(k, true); }
+			});
+		}
+
+		ReportDataset activeReport = _isDemoMode && _demoEnv != null ? _demoEnv.Report : _report;
+		if (activeReport != null && activeReport.Rows != null)
+		{
+			foreach (ReportFolderRow row in activeReport.Rows.Where(r => !r.Removed).OrderByDescending(r => r.SizeBytes).Take(100))
 			{
 				string p = row.Path;
 				list.Add(new GlobalSearchOverlay.SearchResultItem
@@ -666,7 +873,7 @@ internal sealed class MainWindow : Window
 
 		if (e.Key == Key.F1)
 		{
-			NavigateTo("Help", true);
+			OpenContextualHelp();
 			e.Handled = true;
 			return;
 		}
@@ -679,10 +886,10 @@ internal sealed class MainWindow : Window
 			else if (e.Key == Key.OemComma) { NavigateTo("Settings", true); e.Handled = true; }
 			else if (e.Key == Key.R)
 			{
-				if (_currentPage == "Overview") ReloadReportAndRefresh();
+				if (_isDemoMode) { ShowToast("Sample data refreshed.", "info"); }
+				else if (_currentPage == "Overview") ReloadReportAndRefresh();
 				else if (_currentPage == "Analytics") _analyticsView.RefreshFromDisk(_settings, _drives);
 				else if (_currentPage == "History") _historyView.UpdateData(_settings, _report);
-				ShowToast("View refreshed.", "info");
 				e.Handled = true;
 			}
 			else if (e.Key == Key.F)
@@ -727,6 +934,7 @@ internal sealed class MainWindow : Window
 
 	private void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
 	{
+		_recoveryView.CancelActiveWork();
 		if (!_forceExit && (_isScanning || _explorerView.IsScanning || _duplicatesView.IsScanning))
 		{
 			CancelFullScan();
@@ -741,6 +949,7 @@ internal sealed class MainWindow : Window
 
 	private void SafeSaveSettings()
 	{
+		if (_isDemoMode) return;
 		try { _settings.Save(); }
 		catch { }
 	}

@@ -24,7 +24,7 @@ internal sealed class Settings
     private List<string> _excludedPaths = new List<string>();
     // v3.0 presentation, onboarding, and tutorial preferences (backward-compatible with v2.0 settings.ini)
     private string _themeMode = "System"; // System | Light | Dark
-    private bool _sidebarExpanded;
+    private bool _sidebarExpanded = true; // Expanded by default for first-time discoverability
     private bool _onboardingCompleted;
     private int _onboardingVersion;
     private bool _tourCompleted;

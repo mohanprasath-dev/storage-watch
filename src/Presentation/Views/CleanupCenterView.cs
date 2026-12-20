@@ -7,27 +7,33 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 
-// Cleanup Center prioritizing user trust, clear classifications, and explicit per-folder Recycle Bin confirmation.
-// Zero automatic deletion, zero scheduled cleanup, zero preselected rows.
+// Review cleanup view prioritizing user trust, explicit eligibility explanations,
+// safe in-app allowed project folder management, and per-folder Recycle Bin confirmation.
 internal sealed class CleanupCenterView : Grid
 {
-	private readonly TextBlock _subtitle;
 	private readonly ComboBox _filterCombo;
 	private readonly TextBox _searchBox;
 	private readonly StackPanel _listHost;
 	private readonly ContentControl _drawerHost;
 	private readonly WrapPanel _summaryRow;
+	private readonly Border _allowlistPanel;
+	private readonly StackPanel _allowlistHost;
+	private readonly TextBlock _allowlistError;
 
 	private Settings _settings;
 	private ReportDataset _report;
 	private List<ReportFolderRow> _allCandidates = new List<ReportFolderRow>();
 	private ReportFolderRow _selected;
 	private Window _owner;
+	private bool _isDemoMode;
+	private bool _showAllowlist;
 
 	internal event Action<string> AnalyzeFolderRequested;
 	internal event Action ScanRequested;
 	internal event Action<string, string> ToastRequested;
 	internal event Action CleanupCompleted;
+	internal event Action StartRecoveryRequested;
+	internal event Action OpenHelpRequested;
 
 	internal CleanupCenterView()
 	{
@@ -36,19 +42,46 @@ internal sealed class CleanupCenterView : Grid
 		RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+		RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
 		// Header
-		StackPanel headerActions = new StackPanel { Orientation = Orientation.Horizontal };
-		Button simBtn = UiKit.MakeSecondaryButton("Preview confirmation", "shield-check", delegate { ShowSimulatedTutorialExample(); });
-		simBtn.ToolTip = "Safely preview the Recycle Bin confirmation dialog using an isolated example.";
+		StackPanel headerActions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+		Button allowBtn = UiKit.MakeSecondaryButton("Allowed project folders", "folder-open", delegate
+		{
+			_showAllowlist = !_showAllowlist;
+			_allowlistPanel.Visibility = _showAllowlist ? Visibility.Visible : Visibility.Collapsed;
+			if (_showAllowlist) RenderAllowlist();
+		});
+		allowBtn.Margin = new Thickness(0, 0, 8, 0);
+		allowBtn.ToolTip = "Manage which project folders are approved for safe Recycle Bin review";
+		headerActions.Children.Add(allowBtn);
+
+		Button wizardBtn = UiKit.MakeSecondaryButton("Help me free up space", "sparkles", delegate
+		{
+			Action h = StartRecoveryRequested;
+			if (h != null) h();
+		});
+		wizardBtn.Margin = new Thickness(0, 0, 8, 0);
+		headerActions.Children.Add(wizardBtn);
+
+		Button simBtn = UiKit.MakeGhostButton("Preview dialog", "shield-check", delegate { ShowSimulatedTutorialExample(); });
+		simBtn.ToolTip = "Safely preview the Recycle Bin confirmation dialog using an isolated example";
 		headerActions.Children.Add(simBtn);
 
+		Button helpBtn = UiKit.MakeIconButton("help-circle", "Help for Review cleanup (F1)", delegate
+		{
+			Action h = OpenHelpRequested;
+			if (h != null) h();
+		});
+		helpBtn.Margin = new Thickness(4, 0, 0, 0);
+		headerActions.Children.Add(helpBtn);
+
 		UIElement header = UiKit.MakePageHeader(
-			"Cleanup Center",
-			"Review potential cleanup items. Storage Watch never removes files automatically.",
+			"Review cleanup",
+			"Inspect potential cleanup items safely. Nothing is ever deleted automatically.",
 			headerActions);
-		_subtitle = FindFirstSubtitle(header);
 		SetRow(header, 0);
 		Children.Add(header);
 
@@ -56,7 +89,7 @@ internal sealed class CleanupCenterView : Grid
 		Border safetyBanner = new Border();
 		safetyBanner.CornerRadius = DesignTokens.RadiusInput;
 		safetyBanner.Padding = new Thickness(14, 10, 14, 10);
-		safetyBanner.Margin = new Thickness(0, 16, 0, 12);
+		safetyBanner.Margin = new Thickness(0, 14, 0, 10);
 		safetyBanner.BorderThickness = new Thickness(1);
 		safetyBanner.SetResourceReference(Border.BackgroundProperty, "SurfaceSecondaryBrush");
 		safetyBanner.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
@@ -64,7 +97,6 @@ internal sealed class CleanupCenterView : Grid
 		Grid sg = new Grid();
 		sg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		sg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-		sg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
 		FrameworkElement shield = IconLibrary.CreateIconElement("shield-check", 16, "SuccessFgBrush", 1.8);
 		shield.VerticalAlignment = VerticalAlignment.Center;
@@ -73,19 +105,63 @@ internal sealed class CleanupCenterView : Grid
 		sg.Children.Add(shield);
 
 		TextBlock st = UiKit.MakeText(
-			"Every cleanup action requires your explicit approval, revalidates eligibility immediately beforehand, and sends only to the Recycle Bin.",
+			"Every cleanup action requires your explicit approval, revalidates eligibility immediately beforehand, and sends only to the Windows Recycle Bin. Recycled files continue using space until you empty the Recycle Bin.",
 			12.5, FontWeights.Regular, "TextSecondaryBrush");
 		st.TextWrapping = TextWrapping.Wrap;
 		st.VerticalAlignment = VerticalAlignment.Center;
 		SetColumn(st, 1);
 		sg.Children.Add(st);
-
-		Button openRoots = UiKit.MakeGhostButton("Open reports folder", "folder-open", delegate { AppServices.OpenDataFolder(); });
-		SetColumn(openRoots, 2);
-		sg.Children.Add(openRoots);
 		safetyBanner.Child = sg;
 		SetRow(safetyBanner, 1);
 		Children.Add(safetyBanner);
+
+		// Expandable in-app Allowed Project Folders manager (replaces manual cleanup-roots.txt editing!)
+		_allowlistPanel = new Border();
+		_allowlistPanel.CornerRadius = DesignTokens.RadiusPanel;
+		_allowlistPanel.Padding = new Thickness(16, 14, 16, 14);
+		_allowlistPanel.Margin = new Thickness(0, 0, 0, 12);
+		_allowlistPanel.BorderThickness = new Thickness(1);
+		_allowlistPanel.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
+		_allowlistPanel.SetResourceReference(Border.BorderBrushProperty, "BorderStrongBrush");
+		_allowlistPanel.Visibility = Visibility.Collapsed;
+
+		StackPanel alWrap = new StackPanel();
+		Grid alTop = new Grid();
+		alTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		alTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		StackPanel alTitle = new StackPanel();
+		alTitle.Children.Add(UiKit.MakeText("Allowed project folders (cleanup-roots.txt)", 14, FontWeights.SemiBold, "TextPrimaryBrush"));
+		alTitle.Children.Add(UiKit.MakeText(
+			"Only verified regenerable folders (node_modules, target, .next) inside these directories can be reviewed for Recycle Bin cleanup. Whole drives, your user profile, and OS folders are blocked.",
+			12, FontWeights.Regular, "TextSecondaryBrush"));
+		alTop.Children.Add(alTitle);
+
+		StackPanel alBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+		Button addRootBtn = UiKit.MakePrimaryButton("Add project folder...", "plus", delegate { AddAllowedFolder(); });
+		addRootBtn.Height = 34;
+		addRootBtn.Margin = new Thickness(12, 0, 6, 0);
+		alBtns.Children.Add(addRootBtn);
+		Button closeAl = UiKit.MakeIconButton("x", "Close panel", delegate
+		{
+			_showAllowlist = false;
+			_allowlistPanel.Visibility = Visibility.Collapsed;
+		});
+		closeAl.Width = 30; closeAl.Height = 30;
+		alBtns.Children.Add(closeAl);
+		SetColumn(alBtns, 1);
+		alTop.Children.Add(alBtns);
+		alWrap.Children.Add(alTop);
+
+		_allowlistError = UiKit.MakeText(string.Empty, 12, FontWeights.Medium, "CriticalFgBrush");
+		_allowlistError.Margin = new Thickness(0, 8, 0, 0);
+		_allowlistError.Visibility = Visibility.Collapsed;
+		alWrap.Children.Add(_allowlistError);
+
+		_allowlistHost = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+		alWrap.Children.Add(_allowlistHost);
+		_allowlistPanel.Child = alWrap;
+		SetRow(_allowlistPanel, 2);
+		Children.Add(_allowlistPanel);
 
 		// Summary & filters
 		Grid toolbar = new Grid();
@@ -122,7 +198,7 @@ internal sealed class CleanupCenterView : Grid
 		SetColumn(_searchBox, 2);
 		toolbar.Children.Add(_searchBox);
 
-		SetRow(toolbar, 2);
+		SetRow(toolbar, 3);
 		Children.Add(toolbar);
 
 		// Body: list + contextual details drawer
@@ -144,13 +220,18 @@ internal sealed class CleanupCenterView : Grid
 		SetColumn(_drawerHost, 1);
 		body.Children.Add(_drawerHost);
 
-		SetRow(body, 3);
+		SetRow(body, 4);
 		Children.Add(body);
 	}
 
 	internal void SetOwnerWindow(Window owner)
 	{
 		_owner = owner;
+	}
+
+	internal void SetDemoMode(bool isDemo)
+	{
+		_isDemoMode = isDemo;
 	}
 
 	internal FrameworkElement GetSpotlightTarget(string key)
@@ -171,13 +252,15 @@ internal sealed class CleanupCenterView : Grid
 		_report = report;
 		_allCandidates.Clear();
 
+		string[] roots = _isDemoMode ? new string[0] : AppServices.ReadCleanupRoots();
 		if (report != null && report.Rows != null)
 		{
 			for (int i = 0; i < report.Rows.Count; i++)
 			{
 				ReportFolderRow row = report.Rows[i];
-				if (row.Removed) continue;
-				if (row.Artifact == null) continue;
+				if (row.Removed || row.Artifact == null) continue;
+				if (!_isDemoMode)
+					row.IsCleanupEligible = roots.Length > 0 && Policy.Eligible(row.Path, row.Kind, roots);
 				if (row.Artifact.Classification != ArtifactClass.Unknown || row.IsCleanupEligible)
 					_allCandidates.Add(row);
 			}
@@ -190,6 +273,121 @@ internal sealed class CleanupCenterView : Grid
 
 		RenderSummary();
 		RenderList();
+		if (_showAllowlist) RenderAllowlist();
+	}
+
+	private void RenderAllowlist()
+	{
+		_allowlistHost.Children.Clear();
+		_allowlistError.Visibility = Visibility.Collapsed;
+
+		if (_isDemoMode)
+		{
+			_allowlistHost.Children.Add(UiKit.MakeText(
+				"Sample data mode: allowed project folders cannot be modified here.",
+				12.5, FontWeights.Regular, "TextMutedBrush"));
+			return;
+		}
+
+		string[] roots = AppServices.ReadCleanupRoots();
+		if (roots.Length == 0)
+		{
+			_allowlistHost.Children.Add(UiKit.MakeText(
+				"No project folders approved yet. Add a folder such as a coding projects directory to enable safe Recycle Bin review for verified build outputs.",
+				12.5, FontWeights.Regular, "TextMutedBrush"));
+			return;
+		}
+
+		for (int i = 0; i < roots.Length; i++)
+		{
+			string root = roots[i];
+			Border row = new Border();
+			row.CornerRadius = new CornerRadius(8);
+			row.Padding = new Thickness(12, 8, 8, 8);
+			row.Margin = new Thickness(0, 0, 0, 6);
+			row.SetResourceReference(Border.BackgroundProperty, "SurfaceSecondaryBrush");
+
+			Grid g = new Grid();
+			g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+			g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+			g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+			FrameworkElement fIco = IconLibrary.CreateIconElement("folder", 15, "TextSecondaryBrush", 1.8);
+			fIco.VerticalAlignment = VerticalAlignment.Center;
+			fIco.Margin = new Thickness(0, 0, 10, 0);
+			SetColumn(fIco, 0);
+			g.Children.Add(fIco);
+
+			TextBlock pt = UiKit.MakeText(root, 12.5, FontWeights.Medium, "TextPrimaryBrush", true);
+			pt.VerticalAlignment = VerticalAlignment.Center;
+			pt.TextTrimming = TextTrimming.CharacterEllipsis;
+			SetColumn(pt, 1);
+			g.Children.Add(pt);
+
+			Button rm = UiKit.MakeGhostButton("Remove", "x", delegate
+			{
+				List<string> next = AppServices.ReadCleanupRoots()
+					.Where(r => !string.Equals(r, root, StringComparison.OrdinalIgnoreCase))
+					.ToList();
+				try
+				{
+					AppServices.SaveCleanupRoots(next);
+					UpdateData(_settings, _report);
+					RaiseToast("Removed from allowed project folders.", "info");
+				}
+				catch (Exception ex)
+				{
+					_allowlistError.Text = ex.Message;
+					_allowlistError.Visibility = Visibility.Visible;
+				}
+			});
+			rm.Height = 28;
+			SetColumn(rm, 2);
+			g.Children.Add(rm);
+			row.Child = g;
+			_allowlistHost.Children.Add(row);
+		}
+	}
+
+	private void AddAllowedFolder()
+	{
+		if (_isDemoMode)
+		{
+			RaiseToast("Exit sample data mode to configure real allowed project folders.", "warning");
+			return;
+		}
+		using (System.Windows.Forms.FolderBrowserDialog dlg = new System.Windows.Forms.FolderBrowserDialog())
+		{
+			dlg.Description = "Choose a specific project directory to allow for Recycle Bin review";
+			dlg.ShowNewFolderButton = false;
+			if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrEmpty(dlg.SelectedPath))
+				return;
+
+			string err;
+			if (!AppServices.ValidateAllowedProjectRoot(dlg.SelectedPath, out err))
+			{
+				_allowlistError.Text = err;
+				_allowlistError.Visibility = Visibility.Visible;
+				return;
+			}
+
+			List<string> next = AppServices.ReadCleanupRoots().ToList();
+			if (!next.Contains(dlg.SelectedPath, StringComparer.OrdinalIgnoreCase))
+				next.Add(dlg.SelectedPath);
+
+			try
+			{
+				AppServices.SaveCleanupRoots(next);
+				_allowlistError.Visibility = Visibility.Collapsed;
+				UpdateData(_settings, _report);
+				RaiseToast("Added to allowed project folders.", "success");
+			}
+			catch (Exception ex)
+			{
+				_allowlistError.Text = ex.Message;
+				_allowlistError.Visibility = Visibility.Visible;
+			}
+		}
 	}
 
 	private void RenderSummary()
@@ -220,13 +418,9 @@ internal sealed class CleanupCenterView : Grid
 			_listHost.Children.Add(UiKit.MakeEmptyState(
 				"sparkles",
 				"No cleanup candidates yet",
-				"Run a scan to discover regenerable developer folders, caches, and protected locations.",
+				"Run a scan first to discover regenerable developer folders, caches, and protected locations.",
 				"Scan now",
-				delegate
-				{
-					Action h = ScanRequested;
-					if (h != null) h();
-				}));
+				delegate { Action h = ScanRequested; if (h != null) h(); }));
 			return;
 		}
 
@@ -260,24 +454,21 @@ internal sealed class CleanupCenterView : Grid
 			return;
 		}
 
+		string[] roots = _isDemoMode ? new string[0] : AppServices.ReadCleanupRoots();
 		for (int i = 0; i < items.Count; i++)
 		{
-			ReportFolderRow row = items[i];
-			_listHost.Children.Add(BuildCandidateRow(row, i == items.Count - 1));
+			_listHost.Children.Add(BuildCandidateRow(items[i], roots, i == items.Count - 1));
 		}
 	}
 
-	private UIElement BuildCandidateRow(ReportFolderRow row, bool isLast)
+	private UIElement BuildCandidateRow(ReportFolderRow row, string[] roots, bool isLast)
 	{
 		Border container = new Border();
-		container.Padding = new Thickness(18, 13, 18, 13);
+		container.Padding = new Thickness(18, 12, 18, 12);
 		container.BorderThickness = new Thickness(0, 0, 0, isLast ? 0 : 1);
 		container.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
 		container.Cursor = Cursors.Hand;
-		if (_selected == row)
-			container.SetResourceReference(Border.BackgroundProperty, "SelectedBrush");
-		else
-			container.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
+		container.SetResourceReference(Border.BackgroundProperty, _selected == row ? "SelectedBrush" : "SurfacePrimaryBrush");
 
 		Grid g = new Grid();
 		g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -302,6 +493,16 @@ internal sealed class CleanupCenterView : Grid
 		TextBlock pathText = UiKit.MakeText(row.Path, 12, FontWeights.Regular, "TextMutedBrush", true);
 		pathText.TextTrimming = TextTrimming.CharacterEllipsis;
 		info.Children.Add(pathText);
+		if (!row.IsCleanupEligible)
+		{
+			string reason = _isDemoMode
+				? "Sample item — click Inspect to preview safe review details."
+				: AppServices.ExplainCleanupIneligibility(row, roots);
+			TextBlock rText = UiKit.MakeText(reason, 11.5, FontWeights.Regular, "TextSecondaryBrush");
+			rText.TextTrimming = TextTrimming.CharacterEllipsis;
+			rText.Margin = new Thickness(0, 2, 0, 0);
+			info.Children.Add(rText);
+		}
 		SetColumn(info, 1);
 		g.Children.Add(info);
 
@@ -325,8 +526,11 @@ internal sealed class CleanupCenterView : Grid
 
 		Button reviewBtn = row.IsCleanupEligible
 			? UiKit.MakeSecondaryButton("Review", null, delegate { OpenDetails(row); })
-			: UiKit.MakeGhostButton("Inspect", null, delegate { OpenDetails(row); });
+			: UiKit.MakeGhostButton("Why?", null, delegate { OpenDetails(row); });
 		reviewBtn.Height = 32;
+		reviewBtn.ToolTip = row.IsCleanupEligible
+			? "Review details and optionally send to Recycle Bin"
+			: "See why direct cleanup is unavailable and available safe options";
 		SetColumn(reviewBtn, 4);
 		g.Children.Add(reviewBtn);
 
@@ -369,31 +573,59 @@ internal sealed class CleanupCenterView : Grid
 			AddMeta(body, "Official command (read-only)", row.Artifact.OfficialCleanupCommand);
 
 		StackPanel actions = new StackPanel { Margin = new Thickness(0, 18, 0, 0) };
-		Button revealBtn = UiKit.MakeSecondaryButton("Reveal in Explorer", "folder-open", delegate { AppServices.RevealInExplorer(row.Path); });
-		revealBtn.Margin = new Thickness(0, 0, 0, 8);
-		actions.Children.Add(revealBtn);
 
-		Button analyzeBtn = UiKit.MakeSecondaryButton("Analyze folder", "search", delegate
+		if (!_isDemoMode)
 		{
-			Action<string> h = AnalyzeFolderRequested;
-			if (h != null) h(row.Path);
-		});
-		analyzeBtn.Margin = new Thickness(0, 0, 0, 8);
-		actions.Children.Add(analyzeBtn);
+			Button revealBtn = UiKit.MakeSecondaryButton("Open in File Explorer", "folder-open", delegate { AppServices.RevealInExplorer(row.Path); });
+			revealBtn.Margin = new Thickness(0, 0, 0, 8);
+			actions.Children.Add(revealBtn);
 
-		if (row.IsCleanupEligible)
+			Button analyzeBtn = UiKit.MakeSecondaryButton("Analyze folder", "search", delegate
+			{
+				Action<string> h = AnalyzeFolderRequested;
+				if (h != null) h(row.Path);
+			});
+			analyzeBtn.Margin = new Thickness(0, 0, 0, 8);
+			actions.Children.Add(analyzeBtn);
+		}
+
+		if (row.IsCleanupEligible && !_isDemoMode)
 		{
 			Button recycleBtn = UiKit.MakeDangerButton("Review & Send to Recycle Bin...", "trash-2", delegate { ExecuteRecycleFlow(row); });
 			actions.Children.Add(recycleBtn);
 		}
+		else if (_isDemoMode && row.IsCleanupEligible)
+		{
+			Button simBtn = UiKit.MakeSecondaryButton("Simulate confirmation dialog", "shield-check", delegate { ShowSimulatedTutorialExample(); });
+			actions.Children.Add(simBtn);
+		}
 		else
 		{
-			TextBlock note = UiKit.MakeText(
-				"This folder is not in your allowed cleanup roots (cleanup-roots.txt) or is protected by safety policy.",
-				12, FontWeights.Regular, "TextMutedBrush");
-			note.TextWrapping = TextWrapping.Wrap;
-			note.Margin = new Thickness(0, 6, 0, 0);
-			actions.Children.Add(note);
+			string reason = AppServices.ExplainCleanupIneligibility(row, AppServices.ReadCleanupRoots());
+			Border whyCard = new Border();
+			whyCard.CornerRadius = DesignTokens.RadiusInput;
+			whyCard.Padding = new Thickness(12, 10, 12, 10);
+			whyCard.Margin = new Thickness(0, 4, 0, 8);
+			whyCard.SetResourceReference(Border.BackgroundProperty, "SurfaceSecondaryBrush");
+			StackPanel ws = new StackPanel();
+			ws.Children.Add(UiKit.MakeText("Why direct cleanup is unavailable", 12, FontWeights.SemiBold, "TextPrimaryBrush"));
+			TextBlock wMsg = UiKit.MakeText(reason, 12, FontWeights.Regular, "TextSecondaryBrush");
+			wMsg.TextWrapping = TextWrapping.Wrap;
+			wMsg.Margin = new Thickness(0, 4, 0, 0);
+			ws.Children.Add(wMsg);
+			whyCard.Child = ws;
+			actions.Children.Add(whyCard);
+
+			if (!_isDemoMode && row.Artifact.Classification == ArtifactClass.Regenerable)
+			{
+				Button openAllow = UiKit.MakeGhostButton("Review allowed project folders", "folder-open", delegate
+				{
+					_showAllowlist = true;
+					_allowlistPanel.Visibility = Visibility.Visible;
+					RenderAllowlist();
+				});
+				actions.Children.Add(openAllow);
+			}
 		}
 
 		body.Children.Add(actions);
@@ -404,13 +636,18 @@ internal sealed class CleanupCenterView : Grid
 			_selected = null;
 			RenderList();
 		});
-		drawer.Width = 340;
+		drawer.Width = 350;
 		_drawerHost.Content = drawer;
 		_drawerHost.Visibility = Visibility.Visible;
 	}
 
 	private void ExecuteRecycleFlow(ReportFolderRow row)
 	{
+		if (_isDemoMode)
+		{
+			ShowSimulatedTutorialExample();
+			return;
+		}
 		bool deleted = false;
 		string blockedReason = null;
 
@@ -446,14 +683,8 @@ internal sealed class CleanupCenterView : Grid
 					AppServices.RecycleDirectory(row.Path);
 					deleted = !Directory.Exists(row.Path);
 				}
-				catch (OperationCanceledException)
-				{
-					deleted = false;
-				}
-				catch (Exception ex)
-				{
-					blockedReason = "Could not send folder to Recycle Bin: " + ex.Message;
-				}
+				catch (OperationCanceledException) { deleted = false; }
+				catch (Exception ex) { blockedReason = "Could not send folder to Recycle Bin: " + ex.Message; }
 			});
 
 		if (deleted)
@@ -463,7 +694,7 @@ internal sealed class CleanupCenterView : Grid
 			_selected = null;
 			RenderSummary();
 			RenderList();
-			RaiseToast("Sent to Recycle Bin. Rescan to update drive totals.", "success");
+			RaiseToast("Sent to Recycle Bin. Rescan to measure updated free space.", "success");
 			Action done = CleanupCompleted;
 			if (done != null) done();
 		}
@@ -476,9 +707,9 @@ internal sealed class CleanupCenterView : Grid
 	internal void ShowSimulatedTutorialExample()
 	{
 		CleanupDialogRequest req = new CleanupDialogRequest();
-		req.FullPath = @"C:\Projects\example-web-app\node_modules";
+		req.FullPath = @"C:\Sample\Projects\example-web-app\node_modules";
 		req.MeasuredSizeText = "612 MiB (example)";
-		req.MeasuredTimestampText = "Tutorial simulation";
+		req.MeasuredTimestampText = "Simulated preview";
 		req.ItemCountText = "18,420 items (simulated)";
 		req.Classification = "Regenerable";
 		req.Ecosystem = "JavaScript / TypeScript";
@@ -519,10 +750,5 @@ internal sealed class CleanupCenterView : Grid
 	{
 		Action<string, string> h = ToastRequested;
 		if (h != null) h(message, tone);
-	}
-
-	private static TextBlock FindFirstSubtitle(UIElement header)
-	{
-		return null;
 	}
 }

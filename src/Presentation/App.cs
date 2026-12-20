@@ -3,8 +3,16 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
+
+[assembly: AssemblyTitle("Storage Watch")]
+[assembly: AssemblyDescription("Offline-first Windows storage monitor and safe cleanup assistant.")]
+[assembly: AssemblyProduct("Storage Watch")]
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyInformationalVersion("3.0.0-rc.2")]
 
 // Entry point for Storage Watch v3.0.
 // Preserves the exact /check scheduled task contract from v2.0.0 with zero destructive behavior.
