@@ -1,0 +1,234 @@
+---
+/**
+ * Signature Storage Watch animated background system.
+ * 6-layer composition inspired by filesystem treemaps and the four-quadrant brand mark:
+ *   1. Base surface (Porcelain/Carbon)
+ *   2. Slow-drifting atmospheric pastel radial fields
+ *   3. Subtle technical treemap storage grid SVG
+ *   4. Deterministic illuminated storage cells
+ *   5. Ultra-fine static grain overlay
+ *   6. Restrained pointer lighting response on fine-pointer desktops
+ */
+interface Props {
+	variant?: 'hero' | 'subtle';
+}
+
+const { variant = 'hero' } = Astro.props;
+---
+
+<div
+	class:list={['sw-bg-system', variant === 'subtle' && 'sw-bg-system--subtle']}
+	aria-hidden="true"
+	data-bg-system
+>
+	<!-- Layer 2: Atmospheric pastel mesh -->
+	<div class="sw-bg-mesh">
+		<div class="sw-bg-blob sw-bg-blob--blue sw-ambient-a"></div>
+		<div class="sw-bg-blob sw-bg-blob--sage sw-ambient-b"></div>
+		<div class="sw-bg-blob sw-bg-blob--lavender sw-ambient-a"></div>
+		<div class="sw-bg-blob sw-bg-blob--yellow sw-ambient-b"></div>
+	</div>
+
+	<!-- Layer 3 & 4: Filesystem treemap storage grid + subtle illuminated cells -->
+	<svg
+		class="sw-bg-grid"
+		xmlns="http://www.w3.org/2000/svg"
+		viewBox="0 0 1440 820"
+		preserveAspectRatio="xMidYMid slice"
+	>
+		<defs>
+			<pattern id="sw-micro-grid" width="72" height="72" patternUnits="userSpaceOnUse">
+				<path
+					d="M 72 0 L 0 0 0 72"
+					fill="none"
+					stroke="var(--grid-line)"
+					stroke-width="1"
+				></path>
+			</pattern>
+			<radialGradient id="sw-grid-mask-grad" cx="50%" cy="46%" r="54%">
+				<stop offset="0%" stop-color="white" stop-opacity="0.2"></stop>
+				<stop offset="48%" stop-color="white" stop-opacity="0.88"></stop>
+				<stop offset="100%" stop-color="white" stop-opacity="0"></stop>
+			</radialGradient>
+			<mask id="sw-grid-mask">
+				<rect width="1440" height="820" fill="url(#sw-grid-mask-grad)"></rect>
+			</mask>
+		</defs>
+
+		<g mask="url(#sw-grid-mask)">
+			<rect width="1440" height="820" fill="url(#sw-micro-grid)"></rect>
+
+			<!-- Rounded treemap cell outlines -->
+			<g fill="none" stroke="var(--grid-cell-stroke)" stroke-width="1">
+				<rect x="72" y="108" width="216" height="144" rx="12"></rect>
+				<rect x="108" y="324" width="144" height="180" rx="12"></rect>
+				<rect x="1152" y="108" width="216" height="180" rx="12"></rect>
+				<rect x="1188" y="360" width="180" height="144" rx="12"></rect>
+				<rect x="288" y="540" width="180" height="108" rx="12"></rect>
+				<rect x="972" y="540" width="216" height="108" rx="12"></rect>
+			</g>
+
+			<!-- Layer 4: Sparse deterministic pastel cells -->
+			<rect
+				x="144"
+				y="144"
+				width="72"
+				height="72"
+				rx="8"
+				fill="#D6E5F5"
+				class="sw-cell-animated"
+				style="--cell-dur: 15s; --cell-delay: 0s;"
+			></rect>
+			<rect
+				x="1188"
+				y="144"
+				width="108"
+				height="72"
+				rx="8"
+				fill="#DFECD6"
+				class="sw-cell-animated"
+				style="--cell-dur: 18s; --cell-delay: -5s;"
+			></rect>
+			<rect
+				x="144"
+				y="396"
+				width="72"
+				height="72"
+				rx="8"
+				fill="#FFF1BC"
+				class="sw-cell-animated"
+				style="--cell-dur: 16s; --cell-delay: -9s;"
+			></rect>
+			<rect
+				x="1224"
+				y="396"
+				width="108"
+				height="72"
+				rx="8"
+				fill="#E9DDF5"
+				class="sw-cell-animated"
+				style="--cell-dur: 20s; --cell-delay: -3s;"
+			></rect>
+			<rect
+				x="1008"
+				y="576"
+				width="72"
+				height="36"
+				rx="6"
+				fill="#D6E5F5"
+				class="sw-cell-animated"
+				style="--cell-dur: 14s; --cell-delay: -7s;"
+			></rect>
+			<rect
+				x="324"
+				y="576"
+				width="72"
+				height="36"
+				rx="6"
+				fill="#DFECD6"
+				class="sw-cell-animated"
+				style="--cell-dur: 17s; --cell-delay: -11s;"
+			></rect>
+		</g>
+	</svg>
+
+	<!-- Layer 5: Lightweight inline SVG grain -->
+	<div class="sw-bg-grain"></div>
+
+	<!-- Layer 6: Restrained pointer aura (fine pointers only) -->
+	<div class="sw-bg-pointer" data-bg-pointer></div>
+</div>
+
+<style>
+	.sw-bg-system {
+		position: absolute;
+		inset: 0;
+		z-index: var(--sw-z-bg);
+		overflow: hidden;
+		pointer-events: none;
+		user-select: none;
+	}
+
+	.sw-bg-mesh {
+		position: absolute;
+		inset: -12%;
+		opacity: var(--mesh-opacity);
+		transition: opacity 320ms ease;
+	}
+
+	.sw-bg-system--subtle .sw-bg-mesh {
+		opacity: calc(var(--mesh-opacity) * 0.55);
+	}
+
+	.sw-bg-blob {
+		position: absolute;
+		border-radius: 9999px;
+		will-change: transform;
+	}
+
+	.sw-bg-blob--blue {
+		width: min(56vw, 720px);
+		height: min(56vw, 720px);
+		top: -12%;
+		left: -6%;
+		background: radial-gradient(circle, rgba(214, 229, 245, 0.85) 0%, rgba(214, 229, 245, 0) 70%);
+	}
+
+	.sw-bg-blob--sage {
+		width: min(52vw, 660px);
+		height: min(52vw, 660px);
+		top: 2%;
+		right: -8%;
+		background: radial-gradient(circle, rgba(223, 236, 214, 0.82) 0%, rgba(223, 236, 214, 0) 70%);
+	}
+
+	.sw-bg-blob--lavender {
+		width: min(48vw, 620px);
+		height: min(48vw, 620px);
+		bottom: 4%;
+		right: 14%;
+		background: radial-gradient(circle, rgba(233, 221, 245, 0.72) 0%, rgba(233, 221, 245, 0) 70%);
+	}
+
+	.sw-bg-blob--yellow {
+		width: min(44vw, 560px);
+		height: min(44vw, 560px);
+		bottom: 10%;
+		left: 12%;
+		background: radial-gradient(circle, rgba(255, 241, 188, 0.65) 0%, rgba(255, 241, 188, 0) 70%);
+	}
+
+	.sw-bg-grid {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+
+	.sw-bg-grain {
+		position: absolute;
+		inset: 0;
+		opacity: 0.028;
+		background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+		background-size: 180px 180px;
+	}
+
+	.sw-bg-pointer {
+		position: absolute;
+		width: 520px;
+		height: 520px;
+		top: 0;
+		left: 0;
+		border-radius: 9999px;
+		opacity: 0;
+		background: radial-gradient(circle, rgba(214, 229, 245, 0.22) 0%, rgba(214, 229, 245, 0) 68%);
+		transform: translate3d(-50%, -50%, 0);
+		transition: opacity 400ms ease;
+	}
+
+	@media (hover: none), (pointer: coarse) {
+		.sw-bg-pointer {
+			display: none;
+		}
+	}
+</style>

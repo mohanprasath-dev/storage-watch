@@ -1,0 +1,178 @@
+---
+import BrandWordmark from '@/components/brand/BrandWordmark.astro';
+import { FOOTER_COLUMNS, SITE_CONFIG, withBase } from '@/config/site';
+
+interface Props {
+	currentPath?: string;
+}
+
+const { currentPath = '' } = Astro.props;
+const isHome = currentPath === '' || currentPath === '/';
+const homeHref = withBase('');
+const resolveHref = (href: string, external?: boolean) => {
+	if (external) return href;
+	if (href.startsWith('#')) return isHome ? href : `${homeHref}${href}`;
+	return withBase(href);
+};
+const currentYear = new Date().getFullYear();
+---
+
+<footer class="border-t border-[var(--border-default)] bg-[var(--bg-page)]">
+	<div class="sw-container py-16 md:py-20">
+		<div class="grid grid-cols-1 gap-12 lg:grid-cols-12">
+			<div class="lg:col-span-5 space-y-4">
+				<a href={homeHref} class="inline-flex no-underline">
+					<BrandWordmark size="md" animated={true} />
+				</a>
+				<p class="max-w-xs text-[0.95rem] leading-relaxed text-[var(--text-secondary)]">
+					{SITE_CONFIG.tagline} Free, open-source, offline-first disk space analysis for Windows.
+				</p>
+				<div class="pt-2 flex flex-wrap items-center gap-2">
+					<span class="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-muted)] mr-1">
+						Theme
+					</span>
+					<div
+						class="inline-flex rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-0.5"
+						role="group"
+						aria-label="Color theme preference"
+					>
+						<button
+							type="button"
+							class="sw-footer-theme-btn"
+							data-theme-choice="system"
+							aria-pressed="true"
+						>
+							System
+						</button>
+						<button
+							type="button"
+							class="sw-footer-theme-btn"
+							data-theme-choice="light"
+							aria-pressed="false"
+						>
+							Light
+						</button>
+						<button
+							type="button"
+							class="sw-footer-theme-btn"
+							data-theme-choice="dark"
+							aria-pressed="false"
+						>
+							Dark
+						</button>
+					</div>
+				</div>
+			</div>
+
+			<div class="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:col-span-7">
+				<div>
+					<h3 class="text-xs font-mono uppercase tracking-[0.08em] text-[var(--text-muted)] mb-4">
+						Product
+					</h3>
+					<ul class="space-y-2.5 list-none p-0 m-0">
+						{
+							FOOTER_COLUMNS.product.map((item) => (
+								<li>
+									<a
+										href={resolveHref(item.href, 'external' in item ? item.external : false)}
+										target={'external' in item && item.external ? '_blank' : undefined}
+										rel={'external' in item && item.external ? 'noopener noreferrer' : undefined}
+										class="text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] no-underline transition-colors"
+									>
+										{item.label}
+									</a>
+								</li>
+							))
+						}
+					</ul>
+				</div>
+
+				<div>
+					<h3 class="text-xs font-mono uppercase tracking-[0.08em] text-[var(--text-muted)] mb-4">
+						Resources
+					</h3>
+					<ul class="space-y-2.5 list-none p-0 m-0">
+						{
+							FOOTER_COLUMNS.resources.map((item) => (
+								<li>
+									<a
+										href={resolveHref(item.href, 'external' in item ? item.external : false)}
+										target={'external' in item && item.external ? '_blank' : undefined}
+										rel={'external' in item && item.external ? 'noopener noreferrer' : undefined}
+										class="text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] no-underline transition-colors"
+									>
+										{item.label}
+									</a>
+								</li>
+							))
+						}
+					</ul>
+				</div>
+
+				<div>
+					<h3 class="text-xs font-mono uppercase tracking-[0.08em] text-[var(--text-muted)] mb-4">
+						Open source
+					</h3>
+					<ul class="space-y-2.5 list-none p-0 m-0">
+						{
+							FOOTER_COLUMNS.openSource.map((item) => (
+								<li>
+									<a
+										href={resolveHref(item.href, item.external)}
+										target="_blank"
+										rel="noopener noreferrer"
+										class="text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] no-underline transition-colors"
+									>
+										{item.label}
+									</a>
+								</li>
+							))
+						}
+					</ul>
+				</div>
+			</div>
+		</div>
+
+		<div
+			class="mt-14 pt-8 border-t border-[var(--border-default)] flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between text-xs text-[var(--text-muted)]"
+		>
+			<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+				<span>© {currentYear} {SITE_CONFIG.author}. Released under the MIT License.</span>
+				<a
+					href={withBase('privacy/')}
+					class="text-[var(--text-secondary)] hover:text-[var(--text-primary)] no-underline"
+				>
+					Website &amp; app privacy
+				</a>
+			</div>
+			<a
+				href="#top"
+				data-back-to-top
+				class="inline-flex items-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] no-underline font-medium"
+			>
+				Back to top <span aria-hidden="true">↑</span>
+			</a>
+		</div>
+	</div>
+</footer>
+
+<style>
+	.sw-footer-theme-btn {
+		padding: 0.35rem 0.65rem;
+		border-radius: 7px;
+		font-size: 0.78rem;
+		font-weight: 500;
+		border: none;
+		background: transparent;
+		color: var(--text-secondary);
+		cursor: pointer;
+		transition:
+			background-color 160ms ease,
+			color 160ms ease;
+	}
+
+	.sw-footer-theme-btn[data-active='true'] {
+		background-color: var(--bg-secondary);
+		color: var(--text-primary);
+	}
+</style>

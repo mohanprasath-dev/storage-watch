@@ -1,0 +1,23 @@
+---
+import BrandMark from './BrandMark.astro';
+
+interface Props {
+	size?: 'sm' | 'md' | 'lg';
+	animated?: boolean;
+	class?: string;
+}
+
+const { size = 'md', animated = true, class: className = '' } = Astro.props;
+const markSize = size === 'sm' ? 24 : size === 'lg' ? 32 : 28;
+const textClass =
+	size === 'sm'
+		? 'text-[0.95rem] font-semibold tracking-[-0.02em]'
+		: size === 'lg'
+			? 'text-[1.15rem] font-semibold tracking-[-0.025em]'
+			: 'text-[1rem] font-semibold tracking-[-0.02em]';
+---
+
+<span class:list={['inline-flex items-center gap-2.5 text-[var(--text-primary)]', className]}>
+	<BrandMark size={markSize} animated={animated} />
+	<span class={textClass}>Storage Watch</span>
+</span>

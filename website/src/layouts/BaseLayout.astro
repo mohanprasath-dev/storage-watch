@@ -1,0 +1,169 @@
+---
+import '../styles/globals.css';
+import { SITE_CONFIG, absoluteUrl, withBase } from '@/config/site';
+import { CURRENT_RELEASE } from '@/data/release';
+import { FAQ_ITEMS } from '@/data/faq';
+
+interface Props {
+	title?: string;
+	description?: string;
+	canonicalPath?: string;
+	includeFaqSchema?: boolean;
+	noindex?: boolean;
+}
+
+const {
+	title = SITE_CONFIG.title,
+	description = SITE_CONFIG.description,
+	canonicalPath = '',
+	includeFaqSchema = false,
+	noindex = false,
+} = Astro.props;
+
+const canonicalUrl = absoluteUrl(canonicalPath, Astro.site, import.meta.env.BASE_URL);
+const ogImageUrl = absoluteUrl('og/og-image.png', Astro.site, import.meta.env.BASE_URL);
+
+const softwareSchema = {
+	'@context': 'https://schema.org',
+	'@type': 'SoftwareApplication',
+	name: SITE_CONFIG.name,
+	description: SITE_CONFIG.description,
+	operatingSystem: 'Windows 10, Windows 11 (x64)',
+	applicationCategory: 'UtilitiesApplication',
+	softwareVersion: CURRENT_RELEASE.version,
+	downloadUrl: CURRENT_RELEASE.zip.downloadUrl,
+	license: SITE_CONFIG.licenseUrl,
+	offers: {
+		'@type': 'Offer',
+		price: '0',
+		priceCurrency: 'USD',
+	},
+	screenshot: absoluteUrl('images/dashboard-light.png', Astro.site, import.meta.env.BASE_URL),
+	url: canonicalUrl,
+	author: {
+		'@type': 'Person',
+		name: SITE_CONFIG.author,
+		url: 'https://github.com/mohanprasath-dev',
+	},
+};
+
+const websiteSchema = {
+	'@context': 'https://schema.org',
+	'@type': 'WebSite',
+	name: SITE_CONFIG.name,
+	url: absoluteUrl('', Astro.site, import.meta.env.BASE_URL),
+	description: SITE_CONFIG.description,
+};
+
+const faqSchema = includeFaqSchema
+	? {
+			'@context': 'https://schema.org',
+			'@type': 'FAQPage',
+			mainEntity: FAQ_ITEMS.map((item) => ({
+				'@type': 'Question',
+				name: item.question,
+				acceptedAnswer: {
+					'@type': 'Answer',
+					text: item.answer,
+				},
+			})),
+		}
+	: null;
+---
+
+<!doctype html>
+<html lang="en" data-theme="light">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		{noindex && <meta name="robots" content="noindex,follow" />}
+		<link rel="canonical" href={canonicalUrl} />
+
+		<!-- Pre-paint theme detection to prevent incorrect-theme flash -->
+		<script is:inline>
+			(function () {
+				var root = document.documentElement;
+				root.classList.add('sw-js');
+				var pref = 'system';
+				try {
+					var stored = localStorage.getItem('sw-theme-pref');
+					if (stored === 'light' || stored === 'dark' || stored === 'system') {
+						pref = stored;
+					}
+				} catch (e) {}
+				var prefersDark =
+					window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+				var resolved = pref === 'system' ? (prefersDark ? 'dark' : 'light') : pref;
+				root.setAttribute('data-theme', resolved);
+				root.setAttribute('data-theme-pref', pref);
+				var metaTheme = document.querySelector('meta[name="theme-color"]');
+				if (metaTheme) {
+					metaTheme.setAttribute('content', resolved === 'dark' ? '#191A1D' : '#F8F8F6');
+				}
+			})();
+		</script>
+
+		<!-- Browser theme colors -->
+		<meta name="theme-color" content="#F8F8F6" id="sw-theme-color" />
+
+		<!-- Favicons & Web Manifest -->
+		<link rel="icon" type="image/svg+xml" href={withBase('favicon.svg')} />
+		<link rel="icon" type="image/x-icon" href={withBase('favicon.ico')} />
+		<link rel="icon" type="image/png" sizes="32x32" href={withBase('icons/favicon-32x32.png')} />
+		<link rel="icon" type="image/png" sizes="16x16" href={withBase('icons/favicon-16x16.png')} />
+		<link rel="apple-touch-icon" sizes="180x180" href={withBase('icons/apple-touch-icon.png')} />
+		<link rel="manifest" href={withBase('site.webmanifest')} />
+
+		<!-- Preload critical fonts -->
+		<link
+			rel="preload"
+			href={withBase('fonts/Geist-Regular.ttf')}
+			as="font"
+			type="font/ttf"
+			crossorigin
+		/>
+		<link
+			rel="preload"
+			href={withBase('fonts/Geist-SemiBold.ttf')}
+			as="font"
+			type="font/ttf"
+			crossorigin
+		/>
+
+		<!-- Open Graph -->
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content={canonicalUrl} />
+		<meta property="og:image" content={ogImageUrl} />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content="Storage Watch — Know where your space goes." />
+		<meta property="og:site_name" content={SITE_CONFIG.name} />
+
+		<!-- Twitter Card -->
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content={title} />
+		<meta name="twitter:description" content={description} />
+		<meta name="twitter:image" content={ogImageUrl} />
+
+		<!-- Structured Data -->
+		<script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
+		<script type="application/ld+json" set:html={JSON.stringify(websiteSchema)} />
+		{faqSchema && <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />}
+	</head>
+	<body>
+		<a href="#main-content" class="sw-skip-link">Skip to main content</a>
+		<slot />
+
+		<script>
+			import { initSiteMotion } from '@/scripts/site-motion';
+			import { initThemeController } from '@/scripts/theme';
+
+			initThemeController();
+			initSiteMotion();
+		</script>
+	</body>
+</html>

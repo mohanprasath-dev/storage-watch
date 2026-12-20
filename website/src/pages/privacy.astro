@@ -1,0 +1,59 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import Navbar from '@/components/layout/Navbar.astro';
+import Footer from '@/components/layout/Footer.astro';
+import { SITE_CONFIG, withBase } from '@/config/site';
+---
+
+<BaseLayout
+	title="Privacy — Storage Watch"
+	description="How Storage Watch keeps your disk analysis local, offline, and free of telemetry, and how this static website handles requests."
+	canonicalPath="privacy/"
+>
+	<Navbar currentPath="/privacy" />
+	<main id="main-content" class="sw-section">
+		<div class="sw-container max-w-3xl space-y-10">
+			<div class="space-y-4">
+				<a href={withBase('')} class="text-xs font-mono text-[var(--text-muted)] hover:text-[var(--text-primary)] no-underline">
+					← Back to home
+				</a>
+				<h1
+					class="m-0 font-medium leading-[1.06] tracking-[-0.03em] text-[var(--text-primary)]"
+					style="font-size: var(--sw-text-section);"
+				>
+					Privacy
+				</h1>
+				<p class="m-0 text-lg text-[var(--text-secondary)] leading-relaxed">
+					Storage Watch is built to keep your computer's storage information on your computer.
+				</p>
+			</div>
+
+			<section class="space-y-3 rounded-[20px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 md:p-8">
+				<h2 class="m-0 text-xl font-medium text-[var(--text-primary)]">Desktop application</h2>
+				<p class="m-0 text-[var(--text-secondary)] leading-relaxed">
+					The Windows desktop app has no account system, no cloud uploads, no analytics, no advertising, and no telemetry endpoints. Reports and preferences are stored locally in <code>%LOCALAPPDATA%\StorageWatch\Reports</code> (or beside the executable if you create a <code>StorageWatch.portable</code> file).
+				</p>
+				<p class="m-0 text-[var(--text-secondary)] leading-relaxed">
+					For full technical details on path validation, reparse point protection, and cleanup safeguards, review the{' '}
+					<a href={SITE_CONFIG.securityModelUrl} target="_blank" rel="noopener noreferrer" class="text-[var(--text-primary)] underline underline-offset-2">
+						Security Model on GitHub
+					</a>.
+				</p>
+			</section>
+
+			<section class="space-y-3 rounded-[20px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 md:p-8">
+				<h2 class="m-0 text-xl font-medium text-[var(--text-primary)]">This website</h2>
+				<p class="m-0 text-[var(--text-secondary)] leading-relaxed">
+					This website contains zero third-party tracking scripts, zero external font requests, zero analytics, and zero advertising. Fonts and icons are self-hosted directly alongside the site.
+				</p>
+				<p class="m-0 text-[var(--text-secondary)] leading-relaxed">
+					Your theme preference (<code>System</code>, <code>Light</code>, or <code>Dark</code>) is stored only in your browser's local storage under the key <code>sw-theme-pref</code>. The interactive simulator runs entirely in memory using synthetic sample data and never accesses your files.
+				</p>
+				<p class="m-0 text-[var(--text-secondary)] leading-relaxed">
+					This website is hosted on GitHub Pages, and release download links point to GitHub Releases. Standard HTTP request handling and server logs for those visits are governed by GitHub's privacy policy.
+				</p>
+			</section>
+		</div>
+	</main>
+	<Footer currentPath="/privacy" />
+</BaseLayout>

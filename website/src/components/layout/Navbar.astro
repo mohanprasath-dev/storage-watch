@@ -1,0 +1,395 @@
+---
+import BrandWordmark from '@/components/brand/BrandWordmark.astro';
+import { NAV_LINKS, SITE_CONFIG, withBase } from '@/config/site';
+import { CURRENT_RELEASE } from '@/data/release';
+
+interface Props {
+	currentPath?: string;
+}
+
+const { currentPath = '' } = Astro.props;
+const homeHref = withBase('');
+const isHome = currentPath === '' || currentPath === '/';
+const resolveNavHref = (hash: string) => (isHome ? hash : `${homeHref}${hash}`);
+---
+
+<header class="sw-nav" data-site-nav data-scrolled="false">
+	<div class="sw-container sw-nav__inner">
+		<a href={homeHref} class="sw-nav__brand" aria-label="Storage Watch home">
+			<BrandWordmark size="md" animated={true} />
+		</a>
+
+		<nav class="sw-nav__links" aria-label="Primary navigation">
+			{
+				NAV_LINKS.map((link) => (
+					<a href={resolveNavHref(link.href)} class="sw-nav__link">
+						{link.label}
+					</a>
+				))
+			}
+			<a
+				href={SITE_CONFIG.githubUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="sw-nav__link sw-nav__link--external"
+			>
+				GitHub
+				<span aria-hidden="true" class="text-[0.8em] opacity-70">↗</span>
+			</a>
+		</nav>
+
+		<div class="sw-nav__actions">
+			<button
+				type="button"
+				class="sw-theme-btn"
+				data-theme-toggle
+				aria-label="Toggle color theme"
+			>
+				<svg
+					class="sw-icon-sun"
+					xmlns="http://www.w3.org/2000/svg"
+					width="18"
+					height="18"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					<circle cx="12" cy="12" r="4"></circle>
+					<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+				</svg>
+				<svg
+					class="sw-icon-moon"
+					xmlns="http://www.w3.org/2000/svg"
+					width="18"
+					height="18"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+				</svg>
+			</button>
+
+			<a href={CURRENT_RELEASE.zip.downloadUrl} class="sw-nav__cta sw-btn-primary">
+				Download for Windows
+			</a>
+
+			<button
+				type="button"
+				class="sw-menu-btn"
+				data-mobile-menu-open
+				aria-label="Open navigation menu"
+				aria-expanded="false"
+				aria-controls="sw-mobile-menu"
+			>
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					width="20"
+					height="20"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+					aria-hidden="true"
+				>
+					<line x1="4" y1="7" x2="20" y2="7"></line>
+					<line x1="4" y1="12" x2="20" y2="12"></line>
+					<line x1="4" y1="17" x2="20" y2="17"></line>
+				</svg>
+			</button>
+		</div>
+	</div>
+</header>
+
+<!-- Accessible Mobile Drawer -->
+<div
+	id="sw-mobile-menu"
+	class="sw-mobile-drawer"
+	hidden
+	role="dialog"
+	aria-modal="true"
+	aria-label="Navigation menu"
+>
+	<div class="sw-mobile-drawer__backdrop" data-mobile-menu-close></div>
+	<div class="sw-mobile-drawer__panel">
+		<div class="flex items-center justify-between pb-4 border-b border-[var(--border-default)]">
+			<a href={homeHref} data-mobile-menu-close aria-label="Storage Watch home">
+				<BrandWordmark size="sm" animated={false} />
+			</a>
+			<button
+				type="button"
+				class="sw-theme-btn"
+				data-mobile-menu-close
+				aria-label="Close navigation menu"
+			>
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					width="20"
+					height="20"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+					aria-hidden="true"
+				>
+					<line x1="18" y1="6" x2="6" y2="18"></line>
+					<line x1="6" y1="6" x2="18" y2="18"></line>
+				</svg>
+			</button>
+		</div>
+
+		<nav class="flex flex-col gap-1 py-4" aria-label="Mobile navigation">
+			{
+				NAV_LINKS.map((link) => (
+					<a
+						href={resolveNavHref(link.href)}
+						class="sw-mobile-drawer__link"
+						data-mobile-menu-close
+					>
+						{link.label}
+					</a>
+				))
+			}
+			<a
+				href={SITE_CONFIG.githubUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="sw-mobile-drawer__link"
+			>
+				GitHub <span aria-hidden="true" class="opacity-70">↗</span>
+			</a>
+			<a
+				href={withBase('getting-started/')}
+				class="sw-mobile-drawer__link"
+				data-mobile-menu-close
+			>
+				Getting started
+			</a>
+			<a href={withBase('privacy/')} class="sw-mobile-drawer__link" data-mobile-menu-close>
+				Privacy
+			</a>
+		</nav>
+
+		<div class="mt-auto pt-4 border-t border-[var(--border-default)] flex flex-col gap-3">
+			<a href={CURRENT_RELEASE.zip.downloadUrl} class="sw-btn-primary w-full">
+				Download v{CURRENT_RELEASE.version} for Windows
+			</a>
+			<p class="text-xs text-[var(--text-muted)] text-center m-0">
+				Windows 10 &amp; 11 (x64) · Portable ZIP ({CURRENT_RELEASE.zip.sizeLabel})
+			</p>
+		</div>
+	</div>
+</div>
+
+<script>
+	const openBtn = document.querySelector<HTMLButtonElement>('[data-mobile-menu-open]');
+	const drawer = document.getElementById('sw-mobile-menu');
+	const closeTriggers = drawer?.querySelectorAll<HTMLElement>('[data-mobile-menu-close]');
+
+	if (openBtn && drawer) {
+		const setOpen = (open: boolean) => {
+			drawer.hidden = !open;
+			openBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+			document.body.style.overflow = open ? 'hidden' : '';
+			if (open) {
+				const firstClose = drawer.querySelector<HTMLElement>('button[data-mobile-menu-close]');
+				firstClose?.focus();
+			} else {
+				openBtn.focus();
+			}
+		};
+
+		openBtn.addEventListener('click', () => setOpen(true));
+		closeTriggers?.forEach((el) => {
+			el.addEventListener('click', () => setOpen(false));
+		});
+		window.addEventListener('keydown', (e) => {
+			if (e.key === 'Escape' && !drawer.hidden) setOpen(false);
+		});
+	}
+</script>
+
+<style>
+	.sw-nav {
+		position: sticky;
+		top: 0;
+		z-index: var(--sw-z-nav);
+		width: 100%;
+		background-color: transparent;
+		border-bottom: 1px solid transparent;
+		transition:
+			background-color 220ms var(--sw-ease-standard),
+			border-color 220ms var(--sw-ease-standard),
+			backdrop-filter 220ms var(--sw-ease-standard);
+	}
+
+	.sw-nav[data-scrolled='true'] {
+		background-color: var(--nav-bg);
+		border-bottom-color: var(--nav-border);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+	}
+
+	.sw-nav__inner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		min-height: 72px;
+	}
+
+	.sw-nav__brand {
+		text-decoration: none;
+		border-radius: var(--sw-radius-sm);
+		padding: 0.25rem 0;
+	}
+
+	.sw-nav__links {
+		display: none;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	@media (min-width: 900px) {
+		.sw-nav__links {
+			display: flex;
+		}
+	}
+
+	.sw-nav__link {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.5rem 0.85rem;
+		border-radius: var(--sw-radius-sm);
+		font-size: var(--sw-text-nav);
+		font-weight: 500;
+		color: var(--text-secondary);
+		text-decoration: none;
+		transition:
+			color var(--sw-dur-control) var(--sw-ease-standard),
+			background-color var(--sw-dur-control) var(--sw-ease-standard);
+	}
+
+	.sw-nav__link:hover {
+		color: var(--text-primary);
+		background-color: var(--bg-secondary);
+	}
+
+	.sw-nav__actions {
+		display: flex;
+		align-items: center;
+		gap: 0.625rem;
+	}
+
+	.sw-nav__cta {
+		display: none;
+		min-height: 40px;
+		padding: 0.55rem 1.05rem;
+		font-size: 0.875rem;
+	}
+
+	@media (min-width: 640px) {
+		.sw-nav__cta {
+			display: inline-flex;
+		}
+	}
+
+	.sw-theme-btn,
+	.sw-menu-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 40px;
+		border-radius: var(--sw-radius-btn);
+		border: 1px solid var(--border-default);
+		background-color: var(--bg-surface);
+		color: var(--text-primary);
+		cursor: pointer;
+		transition:
+			background-color var(--sw-dur-control) var(--sw-ease-standard),
+			border-color var(--sw-dur-control) var(--sw-ease-standard);
+	}
+
+	.sw-theme-btn:hover,
+	.sw-menu-btn:hover {
+		background-color: var(--bg-secondary);
+		border-color: var(--border-strong);
+	}
+
+	@media (min-width: 900px) {
+		.sw-menu-btn {
+			display: none;
+		}
+	}
+
+	:global(:root[data-theme='light']) .sw-icon-moon {
+		display: block;
+	}
+	:global(:root[data-theme='light']) .sw-icon-sun {
+		display: none;
+	}
+	:global(:root[data-theme='dark']) .sw-icon-moon {
+		display: none;
+	}
+	:global(:root[data-theme='dark']) .sw-icon-sun {
+		display: block;
+	}
+
+	.sw-mobile-drawer {
+		position: fixed;
+		inset: 0;
+		z-index: var(--sw-z-modal);
+		display: flex;
+		justify-content: flex-end;
+	}
+
+	.sw-mobile-drawer[hidden] {
+		display: none;
+	}
+
+	.sw-mobile-drawer__backdrop {
+		position: absolute;
+		inset: 0;
+		background-color: var(--overlay-bg);
+	}
+
+	.sw-mobile-drawer__panel {
+		position: relative;
+		width: min(88vw, 360px);
+		height: 100%;
+		padding: 1.25rem;
+		background-color: var(--bg-page);
+		border-left: 1px solid var(--border-default);
+		display: flex;
+		flex-direction: column;
+	}
+
+	.sw-mobile-drawer__link {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		min-height: 44px;
+		padding: 0.65rem 0.75rem;
+		border-radius: var(--sw-radius-sm);
+		font-size: 1rem;
+		font-weight: 500;
+		color: var(--text-primary);
+		text-decoration: none;
+	}
+
+	.sw-mobile-drawer__link:hover {
+		background-color: var(--bg-secondary);
+	}
+</style>

@@ -1,0 +1,51 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import Navbar from '@/components/layout/Navbar.astro';
+import Footer from '@/components/layout/Footer.astro';
+import BrandMark from '@/components/brand/BrandMark.astro';
+import { SITE_CONFIG, withBase } from '@/config/site';
+import { CURRENT_RELEASE } from '@/data/release';
+---
+
+<BaseLayout
+	title="Page not found — Storage Watch"
+	description="The page you're looking for may have been renamed, moved, or removed."
+	canonicalPath="404/"
+	noindex={true}
+>
+	<Navbar currentPath="/404" />
+	<main id="main-content" class="sw-section flex items-center justify-center min-h-[65vh]">
+		<div class="sw-container text-center max-w-xl space-y-6">
+			<div class="mx-auto flex h-20 w-20 items-center justify-center rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]">
+				<BrandMark size={44} variant="pastel" animated={true} />
+			</div>
+			<p class="m-0 font-mono text-xs uppercase tracking-[0.1em] text-[var(--text-muted)]">
+				Error 404
+			</p>
+			<h1
+				class="m-0 font-medium leading-[1.08] tracking-[-0.03em] text-[var(--text-primary)]"
+				style="font-size: var(--sw-text-section);"
+			>
+				Looks like this file moved.
+			</h1>
+			<p class="m-0 text-[var(--text-secondary)] leading-relaxed">
+				The page you're looking for may have been renamed, moved, or removed.
+			</p>
+			<div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+				<a href={withBase('')} class="sw-btn-primary w-full sm:w-auto">Return home</a>
+				<a href={CURRENT_RELEASE.zip.downloadUrl} class="sw-btn-secondary w-full sm:w-auto">
+					Download Storage Watch
+				</a>
+				<a
+					href={SITE_CONFIG.githubUrl}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="sw-btn-secondary w-full sm:w-auto"
+				>
+					GitHub ↗
+				</a>
+			</div>
+		</div>
+	</main>
+	<Footer currentPath="/404" />
+</BaseLayout>

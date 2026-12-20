@@ -1,0 +1,144 @@
+/* ==========================================================================
+   Storage Watch Motion System
+   Hardware-accelerated, calm, reduced-motion safe
+   ========================================================================== */
+
+@keyframes sw-drift-a {
+	0%,
+	100% {
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+	50% {
+		transform: translate3d(28px, -18px, 0) scale(1.04);
+	}
+}
+
+@keyframes sw-drift-b {
+	0%,
+	100% {
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+	50% {
+		transform: translate3d(-24px, 22px, 0) scale(0.97);
+	}
+}
+
+@keyframes sw-cell-pulse {
+	0%,
+	100% {
+		opacity: 0.02;
+	}
+	45% {
+		opacity: 0.22;
+	}
+	65% {
+		opacity: 0.14;
+	}
+}
+
+@keyframes sw-skeleton-shimmer {
+	0% {
+		transform: translateX(-100%);
+	}
+	100% {
+		transform: translateX(100%);
+	}
+}
+
+@keyframes sw-cta-gradient {
+	0%,
+	100% {
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+	50% {
+		transform: translate3d(-2.5%, 2%, 0) scale(1.05);
+	}
+}
+
+@keyframes sw-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.sw-ambient-a {
+	animation: sw-drift-a 32s ease-in-out infinite;
+}
+
+.sw-ambient-b {
+	animation: sw-drift-b 38s ease-in-out infinite;
+}
+
+.sw-cta-aura {
+	animation: sw-cta-gradient 26s ease-in-out infinite;
+}
+
+.sw-cell-animated {
+	animation: sw-cell-pulse var(--cell-dur, 14s) ease-in-out var(--cell-delay, 0s) infinite;
+}
+
+/* Pause ambient animations when tab is hidden or user pauses motion */
+html[data-motion='paused'] .sw-ambient-a,
+html[data-motion='paused'] .sw-ambient-b,
+html[data-motion='paused'] .sw-cta-aura,
+html[data-motion='paused'] .sw-cell-animated {
+	animation-play-state: paused !important;
+}
+
+.sw-skeleton {
+	position: relative;
+	overflow: hidden;
+	background-color: var(--skeleton-base);
+	border-radius: var(--sw-radius-sm);
+}
+
+.sw-skeleton::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(90deg, transparent, var(--skeleton-shine), transparent);
+	animation: sw-skeleton-shimmer 1.6s var(--sw-ease-standard) infinite;
+}
+
+/* Reveal helper (defaults visible if JS fails) */
+.sw-reveal {
+	opacity: 1;
+	transform: none;
+}
+
+html.sw-js .sw-reveal[data-reveal-state='hidden'] {
+	opacity: 0;
+	transform: translate3d(0, 18px, 0);
+}
+
+html.sw-js .sw-reveal[data-reveal-state='visible'] {
+	opacity: 1;
+	transform: translate3d(0, 0, 0);
+	transition:
+		opacity var(--sw-dur-reveal) var(--sw-ease-out),
+		transform var(--sw-dur-reveal) var(--sw-ease-out);
+}
+
+/* Strict reduced-motion fallback */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+
+	.sw-ambient-a,
+	.sw-ambient-b,
+	.sw-cta-aura,
+	.sw-cell-animated {
+		animation: none !important;
+	}
+
+	html.sw-js .sw-reveal[data-reveal-state='hidden'] {
+		opacity: 1 !important;
+		transform: none !important;
+	}
+}

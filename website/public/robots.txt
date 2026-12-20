@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mohanprasath-dev.github.io/storage-watch/sitemap-index.xml

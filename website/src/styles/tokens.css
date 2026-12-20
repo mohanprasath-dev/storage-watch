@@ -1,0 +1,63 @@
+/* ==========================================================================
+   Storage Watch Design Tokens
+   Single source of truth for brand colors, spacing, radii, typography, z-index
+   ========================================================================== */
+
+:root {
+	/* Brand signature palette */
+	--sw-carbon: #191a1d;
+	--sw-porcelain: #f8f8f6;
+	--sw-white: #ffffff;
+	--sw-powder-blue: #d6e5f5;
+	--sw-powder-blue-ink: #1e334a;
+	--sw-soft-sage: #dfecd6;
+	--sw-soft-sage-ink: #253d29;
+	--sw-butter-yellow: #fff1bc;
+	--sw-butter-yellow-ink: #47390c;
+	--sw-mist-lavender: #e9ddf5;
+	--sw-mist-lavender-ink: #3a2a4f;
+
+	/* Layout */
+	--sw-container-max: 1240px;
+	--sw-gutter: clamp(1rem, 3vw, 2rem);
+	--sw-section-space: clamp(4.5rem, 9vw, 8.5rem);
+
+	/* Typography */
+	--sw-font-sans: 'Geist', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+	--sw-font-mono: 'Geist Mono', 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+
+	/* Type scale */
+	--sw-text-hero: clamp(2.85rem, 6.2vw, 5.25rem);
+	--sw-text-section: clamp(2.1rem, 4.2vw, 3.6rem);
+	--sw-text-feature: clamp(1.5rem, 2.4vw, 2rem);
+	--sw-text-hero-sub: clamp(1.125rem, 1.55vw, 1.375rem);
+	--sw-text-body: clamp(1rem, 1.1vw, 1.125rem);
+	--sw-text-nav: 0.9375rem;
+	--sw-text-mono: 0.8125rem;
+
+	/* Radii */
+	--sw-radius-xs: 6px;
+	--sw-radius-sm: 8px;
+	--sw-radius-md: 12px;
+	--sw-radius-btn: 13px;
+	--sw-radius-card: 20px;
+	--sw-radius-panel: 28px;
+	--sw-radius-pill: 9999px;
+
+	/* Motion tokens */
+	--sw-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--sw-ease-quint: cubic-bezier(0.16, 1, 0.3, 1);
+	--sw-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+	--sw-dur-instant: 120ms;
+	--sw-dur-control: 190ms;
+	--sw-dur-panel: 260ms;
+	--sw-dur-reveal: 560ms;
+	--sw-dur-hero: 880ms;
+
+	/* Z-index layers */
+	--sw-z-bg: 0;
+	--sw-z-content: 10;
+	--sw-z-nav: 40;
+	--sw-z-modal: 60;
+	--sw-z-toast: 70;
+}
