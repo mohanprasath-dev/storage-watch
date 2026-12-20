@@ -92,7 +92,9 @@ const faqSchema = includeFaqSchema
 					if (stored === 'light' || stored === 'dark' || stored === 'system') {
 						pref = stored;
 					}
-				} catch (e) {}
+				} catch {
+					// Ignore restricted storage errors
+				}
 				var prefersDark =
 					window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
 				var resolved = pref === 'system' ? (prefersDark ? 'dark' : 'light') : pref;

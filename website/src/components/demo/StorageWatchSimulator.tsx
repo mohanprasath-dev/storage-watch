@@ -290,10 +290,12 @@ function StorageWatchSimulatorInner() {
 							<span className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
 								{isScanning && (
 									<svg
+										data-brand-loader
 										viewBox={LOGO_VIEWBOX}
-										width="14"
-										height="14"
+										width="16"
+										height="16"
 										aria-hidden="true"
+										className="overflow-visible"
 										style={{ animation: 'sw-spin 1.8s linear infinite' }}
 									>
 										<path d={LOGO_QUADRANTS.TL.d} fill="#D6E5F5" />

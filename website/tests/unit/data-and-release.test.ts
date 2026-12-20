@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
 	CURRENT_RELEASE,
+	FALLBACK_RELEASE,
 	isValidReleaseDownloadUrl,
 	isValidSha256,
+	resolveReleaseMetadata,
 } from '@/data/release';
 import {
 	DUPLICATE_GROUPS,
@@ -27,6 +29,51 @@ describe('release metadata', () => {
 	it('rejects untrusted or non-HTTPS download URLs', () => {
 		expect(isValidReleaseDownloadUrl('http://github.com/mohanprasath-dev/storage-watch/releases/download/v3.0.0/app.zip')).toBe(false);
 		expect(isValidReleaseDownloadUrl('https://example.com/app.zip')).toBe(false);
+	});
+
+	it('atomically rejects a future release missing a SHA-256 digest', () => {
+		const futureMissingDigest = {
+			version: '3.1.0',
+			tagName: 'v3.1.0',
+			releaseDate: '2027-01-15',
+			releasePageUrl: 'https://github.com/mohanprasath-dev/storage-watch/releases/tag/v3.1.0',
+			zip: {
+				fileName: 'StorageWatch-3.1.0-win-x64-portable.zip',
+				sizeBytes: 710000,
+				sizeLabel: '693 KiB',
+				downloadUrl:
+					'https://github.com/mohanprasath-dev/storage-watch/releases/download/v3.1.0/StorageWatch-3.1.0-win-x64-portable.zip',
+			},
+		};
+		const resolved = resolveReleaseMetadata(futureMissingDigest, FALLBACK_RELEASE);
+		expect(resolved).toEqual(FALLBACK_RELEASE);
+	});
+
+	it('accepts a complete future release and synchronizes checksumsUrl', () => {
+		const validDigest = 'a'.repeat(64);
+		const futureComplete = {
+			version: '3.1.0',
+			tagName: 'v3.1.0',
+			releaseDate: '2027-01-15',
+			releasePageUrl: 'https://github.com/mohanprasath-dev/storage-watch/releases/tag/v3.1.0',
+			zip: {
+				fileName: 'StorageWatch-3.1.0-win-x64-portable.zip',
+				sizeBytes: 710000,
+				sizeLabel: '693 KiB',
+				downloadUrl:
+					'https://github.com/mohanprasath-dev/storage-watch/releases/download/v3.1.0/StorageWatch-3.1.0-win-x64-portable.zip',
+				sha256: validDigest,
+			},
+		};
+		const resolved = resolveReleaseMetadata(futureComplete, FALLBACK_RELEASE);
+		expect(resolved.version).toBe('3.1.0');
+		expect(resolved.tagName).toBe('v3.1.0');
+		expect(resolved.zip.sha256).toBe(validDigest);
+		expect(resolved.checksumsUrl).toBe(
+			'https://github.com/mohanprasath-dev/storage-watch/releases/download/v3.1.0/SHA256SUMS.txt',
+		);
+		// Must not carry over old v3.0.0 executable hash
+		expect(resolved.executable.sha256).toBe('');
 	});
 });
 

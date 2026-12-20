@@ -30,9 +30,10 @@ test.describe('Storage Watch website E2E', () => {
 		await demo.scrollIntoViewIfNeeded();
 		await expect(demo.getByText('1,000 GiB')).toBeVisible();
 
-		// Scan start and cancel
+		// Scan start and cancel (verify branded loader renders live during active scan)
 		await demo.getByRole('button', { name: 'Scan now' }).click();
 		await expect(demo.getByRole('button', { name: /Cancel scan/i })).toBeVisible();
+		await expect(demo.locator('[data-brand-loader]')).toBeVisible();
 		await demo.getByRole('button', { name: /Cancel scan/i }).click();
 		await expect(demo.getByText(/Sample scan cancelled/i)).toBeVisible();
 
