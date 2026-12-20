@@ -515,6 +515,21 @@ internal static class History
                 continue;
             }
 
+            // Desktop v1 logged multiple drives on one line, in local time and rounded GiB.
+            DateTime local;
+            if (trimmed.Length > 16 && DateTime.TryParseExact(trimmed.Substring(0,16), "yyyy-MM-dd HH:mm",
+                CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out local))
+            {
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                    trimmed.Substring(16), @"\b([A-Za-z]:)\s+(\d{1,9}(?:[.,]\d{1,6})?)\s+GiB\s+free\b"))
+                {
+                    double free = double.Parse(m.Groups[2].Value.Replace(',', '.'), CultureInfo.InvariantCulture);
+                    parsed.Add(new FreeSample { Drive = NormalizeDrive(m.Groups[1].Value),
+                        Timestamp = local.ToUniversalTime(), FreeBytes = (long)Math.Round(free * BytesPerGiB),
+                        TotalBytes = 0 }); // capacity was never logged exactly
+                }
+            }
+
             // Fallback: handle simple key=value lines like timestamp=...;drive=C:;freeBytes=...;totalBytes=...
             if (trimmed.IndexOf('=') >= 0)
             {

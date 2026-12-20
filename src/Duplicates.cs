@@ -218,7 +218,7 @@ internal static class Duplicates
 		string rootPath,
 		long minSizeBytes,
 		CancellationToken token,
-		Action<string> statusCallback)
+		Action<string> statusCallback, Settings settings = null)
 	{
 		if (string.IsNullOrEmpty(rootPath))
 		{
@@ -226,6 +226,8 @@ internal static class Duplicates
 		}
 
 		string normalizedRoot = NormalizeRoot(rootPath);
+        if (settings != null && settings.IsExcluded(normalizedRoot))
+            throw new IOException("This folder is excluded in Settings.");
 		long threshold = Math.Max(1L, minSizeBytes);
 
 		DuplicateReport report = new DuplicateReport();
@@ -237,7 +239,7 @@ internal static class Duplicates
 			threshold,
 			report,
 			token,
-			statusCallback);
+			statusCallback, settings);
 
 		// Stage 2: Discard size buckets with fewer than 2 paths.
 		List<KeyValuePair<long, List<Candidate>>> sizeGroups = new List<KeyValuePair<long, List<Candidate>>>();
@@ -418,7 +420,7 @@ internal static class Duplicates
 		long minSizeBytes,
 		DuplicateReport report,
 		CancellationToken token,
-		Action<string> statusCallback)
+		Action<string> statusCallback, Settings settings = null)
 	{
 		Dictionary<long, List<Candidate>> bySize = new Dictionary<long, List<Candidate>>();
 		Stack<WalkFrame> stack = new Stack<WalkFrame>();
@@ -474,7 +476,8 @@ internal static class Duplicates
 
 					if ((data.Attributes & ATTR_DIRECTORY) != 0)
 					{
-						stack.Push(new WalkFrame(fullPath, frame.Depth + 1));
+						if ((data.Attributes & ATTR_CLOUD_MASK) == 0 && (settings == null || !settings.IsExcluded(fullPath)))
+                            stack.Push(new WalkFrame(fullPath, frame.Depth + 1));
 						continue;
 					}
 

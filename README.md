@@ -112,7 +112,7 @@ See [docs/research/competitive-analysis.md](docs/research/competitive-analysis.m
 
 ## Privacy, Safety & Known Limitations
 
-- **Local data only:** Reports, settings, and free-space history live in `%LOCALAPPDATA%\StorageWatch\Reports`. They contain local paths, sizes, and timestamps—redact personal paths before sharing logs or screenshots.
+- **Local data only:** Reports, settings, and free-space history live in `%LOCALAPPDATA%\StorageWatch\Reports`. For a private, writable portable install, create an empty file named `StorageWatch.portable` beside the executable before launch. In that mode all data, including the cleanup allowlist, lives in the adjacent Reports subfolder. Keep this folder private and back it up before upgrading. Reports contain local paths, sizes, and timestamps—redact personal paths before sharing logs or screenshots.
 - **No filesystem lock (TOCTOU):** Eligibility is revalidated before and after confirmation, but Windows does not lock the entire target subtree during Recycle Bin operations. Only allow-list trusted, inactive project folders.
 - **No MFT elevation:** Standard Win32 traversal respects Windows permissions and runs without administrator rights; inaccessible folders, `WinSxS`, reparse points, and trees deeper than 256 levels are skipped.
 - **Long path UI limits:** Scanning and metadata queries use `\\?\` extended-length paths, but Explorer reveal and Recycle Bin cleanup enforce safe Windows path rules (`Policy.Local`, ≤ 240 characters).

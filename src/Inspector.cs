@@ -273,6 +273,8 @@ internal sealed class Inspector : Form
 		// Main split area (ListView top + Treemap bottom)
 		split.Dock = DockStyle.Fill;
 		split.Orientation = Orientation.Horizontal;
+        // Set a real height before enforcing panel minima on the default 100px control.
+        split.Size = ClientSize;
 		split.SplitterWidth = 6;
 		split.Panel1MinSize = 140;
 		split.Panel2MinSize = 120;
@@ -664,7 +666,7 @@ internal sealed class Inspector : Form
 		{
 			Analysis result = await Task.Run(delegate
 			{
-				return Analysis.Run(path, source.Token, progress.Report, useFast, maxLargest);
+				return Analysis.Run(path, source.Token, progress.Report, useFast, maxLargest, settings);
 			});
 
 			if (direction == 1)
@@ -754,7 +756,7 @@ internal sealed class Inspector : Form
 		{
 			DuplicateReport report = await Task.Run(delegate
 			{
-				return Duplicates.Find(scanRoot, 1024L, source.Token, progress.Report);
+				return Duplicates.Find(scanRoot, 1024L, source.Token, progress.Report, settings);
 			});
 			duplicateReport = report;
 			duplicateRoot = scanRoot;
@@ -1429,30 +1431,12 @@ internal sealed class Inspector : Form
 		UpdateSelectionButtons();
 	}
 
-	static string FormatTimestamp(long fileTimeOrTicks)
-	{
-		if (fileTimeOrTicks <= 0)
-		{
-			return "—";
-		}
-		try
-		{
-			DateTime dt = new DateTime(fileTimeOrTicks, DateTimeKind.Utc).ToLocalTime();
-			return dt.ToString("yyyy-MM-dd HH:mm");
-		}
-		catch (ArgumentOutOfRangeException)
-		{
-			try
-			{
-				DateTime dt = DateTime.FromFileTimeUtc(fileTimeOrTicks).ToLocalTime();
-				return dt.ToString("yyyy-MM-dd HH:mm");
-			}
-			catch (ArgumentOutOfRangeException)
-			{
-				return "—";
-			}
-		}
-	}
+	internal static string FormatTimestamp(long fileTime)
+    {
+        if (fileTime <= 0) return "—";
+        try { return DateTime.FromFileTimeUtc(fileTime).ToLocalTime().ToString("yyyy-MM-dd HH:mm"); }
+        catch (ArgumentOutOfRangeException) { return "—"; }
+    }
 
 	internal static string Quote(string value)
 	{

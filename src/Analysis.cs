@@ -148,7 +148,7 @@ internal sealed class Analysis
         return Run(path,token,progress,false,100);
     }
 
-    internal static Analysis Run(string path,CancellationToken token,Action<long> progress,bool fastMode,int maxLargest=100){
+    internal static Analysis Run(string path,CancellationToken token,Action<long> progress,bool fastMode,int maxLargest=100, Settings settings=null){
         var d=new DirectoryInfo(path);
         if(!d.Exists||!Policy.Drives().Contains(d.Root.FullName.TrimEnd('\\'),StringComparer.OrdinalIgnoreCase))
             throw new IOException("Choose an accessible local fixed drive or folder.");
@@ -156,7 +156,9 @@ internal sealed class Analysis
             if((p.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Choose the original folder instead of a link.");
         var report=new Analysis(d.FullName,fastMode,maxLargest);
         long last;
-        Scan.walk(report.Root,0,false,out last,report,token,progress);
+        if(settings!=null && settings.IsExcluded(report.Root)) throw new IOException("This folder is excluded in Settings.");
+        var excluded=settings==null?null:new HashSet<string>(settings.ExcludedPaths,StringComparer.OrdinalIgnoreCase);
+        Scan.walk(report.Root,0,false,out last,report,token,progress,excluded);
         token.ThrowIfCancellationRequested();
         return report;
     }

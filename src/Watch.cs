@@ -507,7 +507,7 @@ class Watch : Form
 
 	private void Inspect(string path)
 	{
-		using (var window = new Inspector(path))
+		using (var window = new Inspector(path, appSettings))
 			window.ShowDialog(this);
 	}
 
@@ -529,7 +529,7 @@ class Watch : Form
 			long modified;
 			if (!long.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out bytes))
 				continue;
-			if (!long.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out modified))
+			if (!long.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out modified) || modified > DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc).ToFileTimeUtc())
 				modified = 0;
 
 			map[p[3]] = new Row
@@ -1157,6 +1157,7 @@ class Watch : Form
 		Panel topBar = new Panel();
 		topBar.Dock = DockStyle.Top;
 		topBar.Height = 82;
+        topBar.Width = 900;
 
 		filter = new ComboBox();
 		filter.SetBounds(2, 6, 226, 28);
@@ -1184,12 +1185,16 @@ class Watch : Form
 
 		search = new TextBox();
 		search.SetBounds(542, 6, 240, 27);
-		search.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+		search.Anchor = AnchorStyles.Top | AnchorStyles.Left;
 		search.TextChanged += delegate { ShowRows(); };
 
 		settingsBtn = new Button { Text = "Settings..." };
 		settingsBtn.SetBounds(topBar.Width - 104, 4, 100, 30);
-		settingsBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+		settingsBtn.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        topBar.Resize += delegate {
+            settingsBtn.Left = topBar.ClientSize.Width - settingsBtn.Width - 4;
+            search.Width = Math.Max(32, settingsBtn.Left - search.Left - 12);
+        };
 		settingsBtn.Click += delegate { OpenSettings(); };
 
 		// Row 2: Actions
@@ -1313,7 +1318,7 @@ class Watch : Form
 		});
 
 		// Detail & Safety Strip at bottom of Overview tab
-		detailPanel = new Panel();
+		detailPanel = new Panel { Width = 1104 };
 		detailPanel.Dock = DockStyle.Bottom;
 		detailPanel.Height = 96;
 		detailPanel.Padding = new Padding(12, 8, 12, 8);
@@ -1453,7 +1458,7 @@ class Watch : Form
 
 		topBar.Controls.AddRange(new Control[] { driveLbl, trendDriveBox, refreshTrendsBtn, openLogBtn });
 
-		forecastPanel = new Panel();
+		forecastPanel = new Panel { Width = 1104 };
 		forecastPanel.Dock = DockStyle.Bottom;
 		forecastPanel.Height = 104;
 		forecastPanel.Padding = new Padding(14, 10, 14, 10);

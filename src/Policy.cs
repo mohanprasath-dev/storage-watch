@@ -6,7 +6,10 @@ using System.Collections.Generic;
 
 internal static class Policy
 {
-    internal static readonly string Data = Path.Combine(
+    internal static readonly string Data =
+        File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "StorageWatch.portable"))
+        ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Reports")
+        : Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StorageWatch", "Reports");
     internal static readonly string Roots = Path.Combine(Data, "cleanup-roots.txt");
     internal const int LowPercent = 15;

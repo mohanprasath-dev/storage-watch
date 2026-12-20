@@ -89,6 +89,12 @@ class Scan
                 }
                 if (e.name == "." || e.name == "..")
                     continue;
+                if ((e.attr & 16) != 0 && Policy.IsCloudPlaceholder(e.attr))
+                {
+                    if (report != null) report.CloudSkipped++;
+                    Skip(report);
+                    continue;
+                }
                 if ((e.attr & 1024) != 0)
                 {
                     if (report != null)
@@ -186,6 +192,7 @@ class Scan
             {
                 foreach (string root in Policy.Drives())
                 {
+                    if (IsExcluded(root, excluded)) continue;
                     if (!new DriveInfo(root).IsReady)
                         throw new IOException(root + " unavailable");
                     long last;
@@ -206,4 +213,3 @@ class Scan
         } finally {if(File.Exists(temp))File.Delete(temp);}
     }
 }
-

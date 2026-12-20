@@ -149,6 +149,7 @@ internal sealed class SettingsDialog : Form
 		Panel footer = new Panel();
 		footer.Dock = DockStyle.Bottom;
 		footer.Height = 52;
+        footer.Width = ClientSize.Width;
 		footer.Padding = new Padding(16, 8, 16, 10);
 
 		btnSave = new Button();

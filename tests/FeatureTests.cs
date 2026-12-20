@@ -198,6 +198,12 @@ internal static class FeatureTests
 		File.WriteAllText(legacyPath, legacyContent, Encoding.UTF8);
 		List<History.FreeSample> migrated = History.ParseLegacyStatusLog(legacyPath);
 		Check(migrated.Count == 2, "history parses legacy TSV and key=value status lines");
+        File.WriteAllText(legacyPath, "2025-06-10 12:15   E: 40.8 GiB free (9.6%) LOW   F: 6,0 GiB free (12.2%) LOW");
+        var desktop = History.ParseLegacyStatusLog(legacyPath);
+        Check(desktop.Count == 2 && desktop[1].FreeBytes == 6L * 1024 * 1024 * 1024 &&
+            desktop[0].Drive == "E:", "import rounded multi-drive desktop history");
+        var when = new DateTime(2025, 6, 10, 12, 15, 0, DateTimeKind.Local);
+        Check(Inspector.FormatTimestamp(when.ToFileTimeUtc()) == when.ToString("yyyy-MM-dd HH:mm"), "recent files use Windows file times");
 		Check(migrated[0].Drive == "C:" && migrated[1].Drive == "D:", "history preserves drives from legacy migration");
 
 		// OLS trend: insufficient data (<3 samples)
@@ -479,7 +485,19 @@ internal static class FeatureTests
 		Check(CreateHardLink(fLink, f1, IntPtr.Zero), "analysis creates hard link fixture");
 
 		// Fast mode
-		Analysis fast = Analysis.Run(analysisDir, CancellationToken.None, null, true, 100);
+		var exclusions = new Settings { ExcludedPaths = new List<string> { analysisDir } };
+        bool rejected = false;
+        try { Duplicates.Find(analysisDir, 1, CancellationToken.None, null, exclusions); }
+        catch (IOException) { rejected = true; }
+        Check(rejected, "duplicate search honors excluded root");
+        var excludedChild = Path.Combine(analysisDir, "ignored");
+        Directory.CreateDirectory(excludedChild);
+        File.WriteAllText(Path.Combine(excludedChild,"hidden.txt"), "ignored");
+        exclusions.ExcludedPaths = new List<string>{excludedChild};
+        Check(!Analysis.Run(analysisDir, CancellationToken.None, null, false, 100, exclusions).Types.ContainsKey(".txt"), "inspector honors excluded folders");
+        File.Delete(Path.Combine(excludedChild,"hidden.txt"));
+        Directory.Delete(excludedChild);
+        Analysis fast = Analysis.Run(analysisDir, CancellationToken.None, null, true, 100);
 		Check(fast.FastMode, "analysis sets FastMode flag");
 		Check(fast.Total.Files == 3 && fast.Total.Unknown == fast.Total.Files, "analysis fast mode marks all files unknown allocation");
 		Check(fast.Total.Allocated == 0, "analysis fast mode skips allocation queries");
