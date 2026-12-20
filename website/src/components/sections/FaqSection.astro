@@ -1,0 +1,59 @@
+---
+import { FAQ_ITEMS } from '@/data/faq';
+---
+
+<section id="faq" class="sw-section border-t border-[var(--border-default)]">
+	<div class="sw-container">
+		<div class="grid grid-cols-1 gap-10 lg:grid-cols-12">
+			<div class="lg:col-span-4 space-y-4">
+				<p class="m-0 font-mono text-xs uppercase tracking-[0.08em] text-[var(--text-muted)]">
+					FAQ
+				</p>
+				<h2
+					class="m-0 font-medium leading-[1.06] tracking-[-0.03em] text-[var(--text-primary)]"
+					style="font-size: var(--sw-text-section);"
+				>
+					Good questions.
+				</h2>
+				<p class="m-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+					Straight answers grounded in the released v3.0.0 desktop application and documentation.
+				</p>
+			</div>
+
+			<div class="lg:col-span-8 divide-y divide-[var(--border-default)] rounded-[24px] border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
+				{
+					FAQ_ITEMS.map((item, idx) => (
+						<details class="sw-faq-item group" id={`faq-${item.id}`} open={idx === 0}>
+							<summary class="flex cursor-pointer items-center justify-between gap-4 px-6 py-5 text-left text-[0.98rem] font-medium text-[var(--text-primary)] list-none hover:bg-[var(--bg-secondary)]/55 transition-colors">
+								<span>{item.question}</span>
+								<span
+									class="sw-faq-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] font-mono text-sm text-[var(--text-secondary)]"
+									aria-hidden="true"
+								>
+									+
+								</span>
+							</summary>
+							<div class="px-6 pb-5 pt-0 text-[0.92rem] leading-relaxed text-[var(--text-secondary)]">
+								{item.answer}
+							</div>
+						</details>
+					))
+				}
+			</div>
+		</div>
+	</div>
+</section>
+
+<style>
+	.sw-faq-item summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.sw-faq-icon {
+		transition: transform 220ms var(--sw-ease-out);
+	}
+
+	.sw-faq-item[open] .sw-faq-icon {
+		transform: rotate(45deg);
+	}
+</style>

@@ -1,0 +1,15 @@
+{
+	"source": "github-api",
+	"syncedAt": "2026-12-20T19:50:01.672Z",
+	"version": "3.0.0",
+	"tagName": "v3.0.0",
+	"releaseDate": "2026-12-20",
+	"releasePageUrl": "https://github.com/mohanprasath-dev/storage-watch/releases/tag/v3.0.0",
+	"zip": {
+		"fileName": "StorageWatch-3.0.0-win-x64-portable.zip",
+		"sizeBytes": 696557,
+		"sizeLabel": "680 KiB",
+		"downloadUrl": "https://github.com/mohanprasath-dev/storage-watch/releases/download/v3.0.0/StorageWatch-3.0.0-win-x64-portable.zip",
+		"sha256": "7ab2f0b4d9407e15baf28d4ab2a7f1e03674399562def17b203824bb9e3812fc"
+	}
+}

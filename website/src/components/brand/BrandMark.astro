@@ -1,0 +1,80 @@
+---
+import { LOGO_QUADRANTS, LOGO_VIEWBOX } from './logo-geometry';
+
+interface Props {
+	size?: number;
+	variant?: 'mono' | 'pastel' | 'inverse' | 'dark' | 'light';
+	animated?: boolean;
+	class?: string;
+	ariaHidden?: boolean;
+}
+
+const {
+	size = 28,
+	variant = 'mono',
+	animated = false,
+	class: className = '',
+	ariaHidden = true,
+} = Astro.props;
+
+const fillFor = (key: keyof typeof LOGO_QUADRANTS) => {
+	if (variant === 'pastel') return LOGO_QUADRANTS[key].pastel;
+	if (variant === 'dark') return '#191A1D';
+	if (variant === 'light') return '#F8F8F6';
+	if (variant === 'inverse') return 'var(--text-inverse)';
+	return 'currentColor';
+};
+---
+
+<svg
+	xmlns="http://www.w3.org/2000/svg"
+	viewBox={LOGO_VIEWBOX}
+	width={size}
+	height={size}
+	class:list={['sw-brand-mark', animated && 'sw-brand-mark--animated', className]}
+	aria-hidden={ariaHidden ? 'true' : undefined}
+	role={ariaHidden ? undefined : 'img'}
+	aria-label={ariaHidden ? undefined : 'Storage Watch logo'}
+>
+	<path d={LOGO_QUADRANTS.TL.d} fill={fillFor('TL')} data-q="tl" />
+	<path d={LOGO_QUADRANTS.TR.d} fill={fillFor('TR')} data-q="tr" />
+	<path d={LOGO_QUADRANTS.BL.d} fill={fillFor('BL')} data-q="bl" />
+	<path d={LOGO_QUADRANTS.BR.d} fill={fillFor('BR')} data-q="br" />
+</svg>
+
+<style>
+	.sw-brand-mark {
+		display: inline-block;
+		flex-shrink: 0;
+		overflow: visible;
+	}
+
+	.sw-brand-mark--animated path {
+		transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), fill 280ms ease;
+		transform-box: fill-box;
+		transform-origin: center;
+	}
+
+	.sw-brand-mark--animated:hover path[data-q='tl'] {
+		transform: translate(-2px, -2px);
+		fill: #d6e5f5;
+	}
+	.sw-brand-mark--animated:hover path[data-q='tr'] {
+		transform: translate(2px, -2px);
+		fill: #dfecd6;
+	}
+	.sw-brand-mark--animated:hover path[data-q='bl'] {
+		transform: translate(-2px, 2px);
+		fill: #fff1bc;
+	}
+	.sw-brand-mark--animated:hover path[data-q='br'] {
+		transform: translate(2px, 2px);
+		fill: #e9ddf5;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.sw-brand-mark--animated:hover path {
+			transform: none;
+		}
+	}
+</style>

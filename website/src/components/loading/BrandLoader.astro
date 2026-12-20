@@ -1,0 +1,90 @@
+---
+import { LOGO_QUADRANTS, LOGO_VIEWBOX } from '@/components/brand/logo-geometry';
+
+interface Props {
+	size?: number;
+	label?: string;
+	class?: string;
+}
+
+const { size = 40, label = 'Loading Storage Watch', class: className = '' } = Astro.props;
+---
+
+<div class:list={['sw-brand-loader', className]} role="status" aria-live="polite" aria-label={label}>
+	<svg
+		xmlns="http://www.w3.org/2000/svg"
+		viewBox={LOGO_VIEWBOX}
+		width={size}
+		height={size}
+		aria-hidden="true"
+		class="sw-brand-loader__svg"
+	>
+		<path d={LOGO_QUADRANTS.TL.d} fill="#D6E5F5" class="sw-loader-q sw-loader-tl" />
+		<path d={LOGO_QUADRANTS.TR.d} fill="#DFECD6" class="sw-loader-q sw-loader-tr" />
+		<path d={LOGO_QUADRANTS.BL.d} fill="#FFF1BC" class="sw-loader-q sw-loader-bl" />
+		<path d={LOGO_QUADRANTS.BR.d} fill="#E9DDF5" class="sw-loader-q sw-loader-br" />
+	</svg>
+	<span class="sr-only">{label}</span>
+</div>
+
+<style>
+	.sw-brand-loader {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.sw-brand-loader__svg {
+		overflow: visible;
+	}
+
+	.sw-loader-q {
+		transform-box: fill-box;
+		transform-origin: center;
+		animation: sw-loader-assemble 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+	}
+
+	.sw-loader-tl {
+		--ox: -7px;
+		--oy: -7px;
+		animation-delay: 0ms;
+	}
+	.sw-loader-tr {
+		--ox: 7px;
+		--oy: -7px;
+		animation-delay: 70ms;
+	}
+	.sw-loader-bl {
+		--ox: -7px;
+		--oy: 7px;
+		animation-delay: 140ms;
+	}
+	.sw-loader-br {
+		--ox: 7px;
+		--oy: 7px;
+		animation-delay: 210ms;
+	}
+
+	@keyframes sw-loader-assemble {
+		0%,
+		100% {
+			transform: translate3d(0, 0, 0);
+			opacity: 1;
+		}
+		35% {
+			transform: translate3d(var(--ox), var(--oy), 0);
+			opacity: 0.72;
+		}
+		65% {
+			transform: translate3d(0, 0, 0);
+			opacity: 1;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.sw-loader-q {
+			animation: none;
+			transform: none;
+		}
+	}
+</style>

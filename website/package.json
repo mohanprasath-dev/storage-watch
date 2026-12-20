@@ -1,0 +1,52 @@
+{
+	"name": "storage-watch-website",
+	"type": "module",
+	"version": "1.0.0",
+	"private": true,
+	"description": "Official product website for Storage Watch — free, open-source, offline-first disk space analyzer for Windows.",
+	"scripts": {
+		"dev": "astro dev",
+		"build": "astro build",
+		"preview": "astro preview",
+		"astro": "astro",
+		"check": "astro check",
+		"lint": "eslint \"src/**/*.{ts,tsx,astro}\" \"tests/**/*.ts\" \"scripts/**/*.mjs\" \"astro.config.mjs\" \"eslint.config.mjs\"",
+		"format:check": "prettier --check \"src/**/*.{ts,tsx,astro,css,mjs}\" \"tests/**/*.ts\"",
+		"format": "prettier --write \"src/**/*.{ts,tsx,astro,css,mjs}\" \"tests/**/*.ts\"",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"test:e2e": "playwright test",
+		"sync:release": "node scripts/sync-release.mjs",
+		"generate:assets": "node scripts/generate-assets.mjs"
+	},
+	"engines": {
+		"node": ">=20.0.0",
+		"pnpm": ">=9.0.0"
+	},
+	"dependencies": {
+		"@astrojs/react": "^4.4.0",
+		"@astrojs/sitemap": "^3.6.0",
+		"@tailwindcss/vite": "^4.1.0",
+		"astro": "^5.16.0",
+		"gsap": "^3.13.0",
+		"lucide-react": "^0.544.0",
+		"react": "^19.1.0",
+		"react-dom": "^19.1.0",
+		"tailwindcss": "^4.1.0"
+	},
+	"devDependencies": {
+		"@astrojs/check": "^0.9.4",
+		"@axe-core/playwright": "^4.10.2",
+		"@playwright/test": "^1.56.0",
+		"@types/react": "^19.1.0",
+		"@types/react-dom": "^19.1.0",
+		"@typescript-eslint/eslint-plugin": "^8.76.0",
+		"@typescript-eslint/parser": "^8.76.0",
+		"eslint": "^9.36.0",
+		"eslint-plugin-astro": "^3.2.3",
+		"prettier": "^3.6.2",
+		"sharp": "^0.34.4",
+		"typescript": "^5.9.2",
+		"vitest": "^3.2.4"
+	}
+}

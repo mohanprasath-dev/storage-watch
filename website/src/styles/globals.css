@@ -1,0 +1,210 @@
+@import 'tailwindcss';
+@import './tokens.css';
+@import './themes.css';
+@import './motion.css';
+
+/* Self-hosted Geist & Geist Mono WOFF2 font faces (SIL OFL 1.1) */
+@font-face {
+	font-family: 'Geist';
+	src: url('/storage-watch/fonts/Geist-Regular.woff2') format('woff2');
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: 'Geist';
+	src: url('/storage-watch/fonts/Geist-Medium.woff2') format('woff2');
+	font-weight: 500;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: 'Geist';
+	src: url('/storage-watch/fonts/Geist-SemiBold.woff2') format('woff2');
+	font-weight: 600;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: 'Geist';
+	src: url('/storage-watch/fonts/Geist-Bold.woff2') format('woff2');
+	font-weight: 700;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: 'Geist Mono';
+	src: url('/storage-watch/fonts/GeistMono-Regular.woff2') format('woff2');
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: 'Geist Mono';
+	src: url('/storage-watch/fonts/GeistMono-Medium.woff2') format('woff2');
+	font-weight: 500;
+	font-style: normal;
+	font-display: swap;
+}
+
+@layer base {
+	html {
+		font-family: var(--sw-font-sans);
+		background-color: var(--bg-page);
+		color: var(--text-primary);
+		scroll-behavior: smooth;
+		scroll-padding-top: 88px;
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+		text-rendering: optimizeLegibility;
+	}
+
+	body {
+		margin: 0;
+		min-height: 100svh;
+		background-color: var(--bg-page);
+		color: var(--text-primary);
+		overflow-x: clip;
+		transition:
+			background-color 220ms var(--sw-ease-standard),
+			color 220ms var(--sw-ease-standard);
+	}
+
+	h1,
+	h2,
+	h3,
+	h4 {
+		text-wrap: balance;
+		letter-spacing: -0.025em;
+	}
+
+	code,
+	pre,
+	.font-mono {
+		font-family: var(--sw-font-mono);
+		font-variant-numeric: tabular-nums;
+	}
+
+	:focus-visible {
+		outline: 2px solid var(--focus-ring);
+		outline-offset: 2px;
+	}
+}
+
+.sw-container {
+	width: 100%;
+	max-width: calc(var(--sw-container-max) + 2 * var(--sw-gutter));
+	margin-inline: auto;
+	padding-inline: var(--sw-gutter);
+}
+
+.sw-section {
+	padding-block: var(--sw-section-space);
+}
+
+.sw-btn-primary {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+	min-height: 46px;
+	padding: 0.75rem 1.35rem;
+	border-radius: var(--sw-radius-btn);
+	background-color: var(--btn-primary-bg);
+	color: var(--btn-primary-fg);
+	font-weight: 500;
+	font-size: 0.95rem;
+	line-height: 1;
+	border: 1px solid transparent;
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		background-color var(--sw-dur-control) var(--sw-ease-standard),
+		transform var(--sw-dur-instant) var(--sw-ease-out),
+		box-shadow var(--sw-dur-control) var(--sw-ease-standard);
+}
+
+.sw-btn-primary:hover {
+	background-color: var(--btn-primary-hover);
+	transform: translateY(-1px);
+}
+
+.sw-btn-primary:active {
+	transform: translateY(0);
+}
+
+.sw-btn-secondary {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+	min-height: 46px;
+	padding: 0.75rem 1.35rem;
+	border-radius: var(--sw-radius-btn);
+	background-color: var(--btn-secondary-bg);
+	color: var(--btn-secondary-fg);
+	font-weight: 500;
+	font-size: 0.95rem;
+	line-height: 1;
+	border: 1px solid var(--border-default);
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		background-color var(--sw-dur-control) var(--sw-ease-standard),
+		border-color var(--sw-dur-control) var(--sw-ease-standard),
+		transform var(--sw-dur-instant) var(--sw-ease-out);
+}
+
+.sw-btn-secondary:hover {
+	background-color: var(--btn-secondary-hover);
+	border-color: var(--border-strong);
+	transform: translateY(-1px);
+}
+
+.sw-btn-secondary:active {
+	transform: translateY(0);
+}
+
+.sw-skip-link {
+	position: fixed;
+	top: -100px;
+	left: 1rem;
+	z-index: 100;
+	padding: 0.75rem 1.1rem;
+	border-radius: var(--sw-radius-sm);
+	background-color: var(--btn-primary-bg);
+	color: var(--btn-primary-fg);
+	font-weight: 500;
+	text-decoration: none;
+	transition: top 150ms ease;
+}
+
+.sw-skip-link:focus {
+	top: 1rem;
+}
+
+/* Pastel surfaces stay crisp with dark ink in both themes */
+.sw-pastel-blue {
+	background-color: var(--sw-powder-blue);
+	color: var(--sw-carbon);
+}
+
+.sw-pastel-sage {
+	background-color: var(--sw-soft-sage);
+	color: var(--sw-carbon);
+}
+
+.sw-pastel-yellow {
+	background-color: var(--sw-butter-yellow);
+	color: var(--sw-carbon);
+}
+
+.sw-pastel-lavender {
+	background-color: var(--sw-mist-lavender);
+	color: var(--sw-carbon);
+}
