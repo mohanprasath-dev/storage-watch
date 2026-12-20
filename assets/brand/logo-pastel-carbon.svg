@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Storage Watch pastel logo on carbon">
+  <title>Storage Watch</title>
+  <rect x="0" y="0" width="128" height="128" rx="28" ry="28" fill="#191A1D"/>
+  <path id="quadrant-tl" d="M54,19A6,6 0 0 1 60,25V54A6,6 0 0 1 54,60H25A6,6 0 0 1 19,54A35,35 0 0 1 54,19Z" fill="#D6E5F5"/>
+  <path id="quadrant-tr" d="M93,19H104A5,5 0 0 1 109,24V35A25,25 0 0 1 84,60H74A6,6 0 0 1 68,54V44A25,25 0 0 1 93,19Z" fill="#DFECD6"/>
+  <path id="quadrant-bl" d="M25,68H54A6,6 0 0 1 60,74V103A6,6 0 0 1 54,109A35,35 0 0 1 19,74A6,6 0 0 1 25,68Z" fill="#FFF1BC"/>
+  <path id="quadrant-br" d="M74,68H103A6,6 0 0 1 109,74A35,35 0 0 1 74,109A6,6 0 0 1 68,103V74A6,6 0 0 1 74,68Z" fill="#E9DDF5"/>
+</svg>
