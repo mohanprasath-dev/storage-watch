@@ -57,6 +57,7 @@ internal static class Duplicates
 	const int ERROR_FILE_NOT_FOUND = 2;
 	const int ERROR_NO_MORE_FILES = 18;
 
+	const int FILE_BASIC_INFO = 0;
 	const int FILE_STANDARD_INFO = 1;
 	const int FILE_COMPRESSION_INFO = 8;
 	const int FILE_ID_INFO = 18;
@@ -88,6 +89,16 @@ internal static class Duplicates
 		public string FileName;
 		[MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
 		public string AlternateFileName;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	struct BasicInfo
+	{
+		public long CreationTime;
+		public long LastAccessTime;
+		public long LastWriteTime;
+		public long ChangeTime;
+		public uint FileAttributes;
 	}
 
 	[StructLayout(LayoutKind.Sequential)]
@@ -175,6 +186,9 @@ internal static class Duplicates
 		uint dwCreationDisposition,
 		uint dwFlagsAndAttributes,
 		IntPtr hTemplateFile);
+
+	[DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
+	static extern bool ReadBasicInfo(SafeFileHandle hFile, int infoClass, out BasicInfo info, int bufferSize);
 
 	[DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
 	static extern bool ReadStandardInfo(SafeFileHandle hFile, int infoClass, out StandardInfo info, int bufferSize);
@@ -343,7 +357,7 @@ internal static class Duplicates
 					string fullHash = pf.FullHash;
 					if (fullHash == null)
 					{
-						fullHash = ComputeFullHash(pf.Representative.Path, buffer, token);
+						fullHash = ComputeFullHash(pf.Representative.Path, fileSize, buffer, token);
 						if (fullHash == null)
 						{
 							report.FilesSkipped++;
@@ -398,7 +412,11 @@ internal static class Duplicates
 	static string NormalizeRoot(string rootPath)
 	{
 		string trimmed = rootPath.Trim();
-		if (trimmed.StartsWith(@"\\?\", StringComparison.Ordinal))
+		if (trimmed.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+		{
+			trimmed = @"\\" + trimmed.Substring(8);
+		}
+		else if (trimmed.StartsWith(@"\\?\", StringComparison.Ordinal))
 		{
 			trimmed = trimmed.Substring(4);
 		}
@@ -411,6 +429,10 @@ internal static class Duplicates
 		if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
 		{
 			return path;
+		}
+		if (path.StartsWith(@"\\", StringComparison.Ordinal))
+		{
+			return @"\\?\UNC\" + path.Substring(2);
 		}
 		return @"\\?\" + path;
 	}
@@ -440,7 +462,7 @@ internal static class Duplicates
 				IntPtr.Zero,
 				0);
 
-			if (handle == INVALID_HANDLE)
+			if (handle == IntPtr.Zero || handle == INVALID_HANDLE)
 			{
 				if (Marshal.GetLastWin32Error() != ERROR_FILE_NOT_FOUND)
 				{
@@ -466,6 +488,13 @@ internal static class Duplicates
 						continue;
 					}
 
+					// Check cloud placeholders before reparse points for both files and directories.
+					if ((data.Attributes & ATTR_CLOUD_MASK) != 0)
+					{
+						report.CloudPlaceholdersSkipped++;
+						continue;
+					}
+
 					if ((data.Attributes & ATTR_REPARSE_POINT) != 0)
 					{
 						report.FilesSkipped++;
@@ -476,14 +505,8 @@ internal static class Duplicates
 
 					if ((data.Attributes & ATTR_DIRECTORY) != 0)
 					{
-						if ((data.Attributes & ATTR_CLOUD_MASK) == 0 && (settings == null || !settings.IsExcluded(fullPath)))
-                            stack.Push(new WalkFrame(fullPath, frame.Depth + 1));
-						continue;
-					}
-
-					if ((data.Attributes & ATTR_CLOUD_MASK) != 0)
-					{
-						report.CloudPlaceholdersSkipped++;
+						if (settings == null || !settings.IsExcluded(fullPath))
+							stack.Push(new WalkFrame(fullPath, frame.Depth + 1));
 						continue;
 					}
 
@@ -617,15 +640,24 @@ internal static class Duplicates
 				return false;
 			}
 
+			// Re-check attributes on the opened handle to prevent TOCTOU hydration of cloud placeholders or reparse swaps.
+			BasicInfo basic;
+			if (!ReadBasicInfo(handle, FILE_BASIC_INFO, out basic, Marshal.SizeOf(typeof(BasicInfo)))
+				|| (basic.FileAttributes & (ATTR_CLOUD_MASK | ATTR_REPARSE_POINT)) != 0)
+			{
+				return false;
+			}
+
 			StandardInfo std;
 			if (!ReadStandardInfo(handle, FILE_STANDARD_INFO, out std, Marshal.SizeOf(typeof(StandardInfo)))
-				|| std.Directory != 0)
+				|| std.Directory != 0
+				|| std.EndOfFile != candidate.Size)
 			{
 				return false;
 			}
 
 			allocatedBytes = std.AllocationSize;
-			if ((candidate.Attributes & ATTR_COMPRESSED_OR_SPARSE) != 0)
+			if ((basic.FileAttributes & ATTR_COMPRESSED_OR_SPARSE) != 0)
 			{
 				CompressionInfo comp;
 				if (ReadCompressionInfo(handle, FILE_COMPRESSION_INFO, out comp, Marshal.SizeOf(typeof(CompressionInfo))))
@@ -673,6 +705,15 @@ internal static class Duplicates
 			throw new IOException("Unable to open file for reading (Win32 error " + err + ").", err);
 		}
 
+		// Re-check attributes on the opened handle before reading bytes to prevent TOCTOU cloud hydration or reparse swaps.
+		BasicInfo basic;
+		if (!ReadBasicInfo(handle, FILE_BASIC_INFO, out basic, Marshal.SizeOf(typeof(BasicInfo)))
+			|| (basic.FileAttributes & (ATTR_CLOUD_MASK | ATTR_REPARSE_POINT)) != 0)
+		{
+			handle.Dispose();
+			throw new IOException("Skipped cloud placeholder or reparse point.");
+		}
+
 		return new FileStream(handle, FileAccess.Read, bufferSize, false);
 	}
 
@@ -683,15 +724,33 @@ internal static class Duplicates
 			using (FileStream stream = OpenReadOnly(path, PARTIAL_CHUNK_BYTES))
 			using (SHA256 sha = SHA256.Create())
 			{
+				if (stream.Length != fileSize)
+				{
+					return null;
+				}
 				if (fileSize <= (long)FULL_BUFFER_BYTES)
 				{
-					HashStreamRemaining(stream, sha, buffer, token);
+					long readTotal = HashStreamRemaining(stream, sha, buffer, token);
+					if (readTotal != fileSize)
+					{
+						return null;
+					}
 				}
 				else
 				{
-					HashExactBytes(stream, sha, buffer, PARTIAL_CHUNK_BYTES, token);
+					if (!HashExactBytes(stream, sha, buffer, PARTIAL_CHUNK_BYTES, token))
+					{
+						return null;
+					}
+					if (stream.Length != fileSize)
+					{
+						return null;
+					}
 					stream.Seek(fileSize - PARTIAL_CHUNK_BYTES, SeekOrigin.Begin);
-					HashExactBytes(stream, sha, buffer, PARTIAL_CHUNK_BYTES, token);
+					if (!HashExactBytes(stream, sha, buffer, PARTIAL_CHUNK_BYTES, token))
+					{
+						return null;
+					}
 				}
 
 				sha.TransformFinalBlock(new byte[0], 0, 0);
@@ -712,14 +771,22 @@ internal static class Duplicates
 		}
 	}
 
-	static string ComputeFullHash(string path, byte[] buffer, CancellationToken token)
+	static string ComputeFullHash(string path, long fileSize, byte[] buffer, CancellationToken token)
 	{
 		try
 		{
 			using (FileStream stream = OpenReadOnly(path, FULL_BUFFER_BYTES))
 			using (SHA256 sha = SHA256.Create())
 			{
-				HashStreamRemaining(stream, sha, buffer, token);
+				if (stream.Length != fileSize)
+				{
+					return null;
+				}
+				long readTotal = HashStreamRemaining(stream, sha, buffer, token);
+				if (readTotal != fileSize)
+				{
+					return null;
+				}
 				sha.TransformFinalBlock(new byte[0], 0, 0);
 				return ToLowerHex(sha.Hash);
 			}
@@ -738,7 +805,7 @@ internal static class Duplicates
 		}
 	}
 
-	static void HashExactBytes(FileStream stream, SHA256 sha, byte[] buffer, int count, CancellationToken token)
+	static bool HashExactBytes(FileStream stream, SHA256 sha, byte[] buffer, int count, CancellationToken token)
 	{
 		int remaining = count;
 		while (remaining > 0)
@@ -748,15 +815,17 @@ internal static class Duplicates
 			int read = stream.Read(buffer, 0, toRead);
 			if (read <= 0)
 			{
-				break;
+				return false;
 			}
 			sha.TransformBlock(buffer, 0, read, null, 0);
 			remaining -= read;
 		}
+		return true;
 	}
 
-	static void HashStreamRemaining(FileStream stream, SHA256 sha, byte[] buffer, CancellationToken token)
+	static long HashStreamRemaining(FileStream stream, SHA256 sha, byte[] buffer, CancellationToken token)
 	{
+		long totalRead = 0;
 		int read;
 		while (true)
 		{
@@ -767,7 +836,9 @@ internal static class Duplicates
 				break;
 			}
 			sha.TransformBlock(buffer, 0, read, null, 0);
+			totalRead += read;
 		}
+		return totalRead;
 	}
 
 	static DuplicateGroup BuildGroup(string hashHex, long fileSize, List<PhysicalFile> physicalFiles)
@@ -777,9 +848,21 @@ internal static class Duplicates
 		group.FileSize = fileSize;
 		group.DistinctCopyCount = physicalFiles.Count;
 
+		long totalAllocated = 0;
+		long maxAllocated = 0;
 		for (int i = 0; i < physicalFiles.Count; i++)
 		{
 			List<DuplicateEntry> entries = physicalFiles[i].Entries;
+			long copyBytes = fileSize;
+			if (entries.Count > 0 && entries[0].AllocatedBytes >= 0)
+			{
+				copyBytes = entries[0].AllocatedBytes;
+			}
+			totalAllocated += copyBytes;
+			if (i == 0 || copyBytes > maxAllocated)
+			{
+				maxAllocated = copyBytes;
+			}
 			for (int j = 0; j < entries.Count; j++)
 			{
 				group.Entries.Add(entries[j]);
@@ -788,7 +871,7 @@ internal static class Duplicates
 
 		group.Entries.Sort(CompareEntriesByPath);
 		group.HardLinkPathCount = Math.Max(0, group.Entries.Count - group.DistinctCopyCount);
-		group.ReclaimableEstimate = (long)(group.DistinctCopyCount - 1) * fileSize;
+		group.ReclaimableEstimate = physicalFiles.Count > 1 ? Math.Max(0L, totalAllocated - maxAllocated) : 0L;
 		return group;
 	}
 
