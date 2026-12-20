@@ -60,12 +60,12 @@ Requires 64-bit Windows 10 or 11 with the inbox .NET Framework 4.8 compiler (`cs
 .\build.ps1 -Test
 ```
 
-This compiles `bin\StorageWatch.exe`, stages bundled fonts and brand icons alongside it, builds `bin\Tests.exe`, and runs the full automated verification suite (**234 checks**).
+This compiles `bin\StorageWatch.exe`, stages bundled fonts and brand icons alongside it, builds `bin\Tests.exe`, and runs the full automated verification suite (**330 checks**).
 
 To package a portable release candidate:
 
 ```powershell
-.\scripts\package-release.ps1 -Version 3.0.0-rc.1
+.\scripts\package-release.ps1 -Version 3.0.0-rc.3
 ```
 
 ---

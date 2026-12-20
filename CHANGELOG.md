@@ -2,6 +2,34 @@
 
 All notable changes to Storage Watch are documented in this file.
 
+## [3.0.0-rc.3] — Unreleased
+
+### Security & Sample Mode Isolation
+- **Centralized `AppExecutionContext`** (`Normal` / `Sample` / `IsolatedTest`) enforcing strict boundaries at the service and persistence layers with a monotonically increasing `Generation` counter.
+- Blocked production writes, scans, scheduled task queries/modifications, Recycle Bin calls, Explorer launches, and data-folder access while in Sample Mode across `AppServices`, `SchedulerService`, `TrayService`, `SettingsView`, `OnboardingView`, `CleanupCenterView`, `RecoveryWizardView`, `ExplorerView`, `DuplicateFinderView`, `DeveloperStorageView`, `HistoryView`, `AnalyticsView`, and `DashboardView`.
+- Cloned onboarding settings in Sample Mode, saved/restored `ThemeMode`/`ReducedMotion`/`SidebarExpanded` on exit, blocked entering Sample Mode during active scans, and discarded stale async callbacks (including `SettingsView.ConfigureScheduledTask` and `RefreshLiveSchedulerStatusAsync`) using generation checks.
+- Fixed `previous.tsv` clobber bug in `AppServices.RunDiskScan` — `Scan.Run`'s atomic `File.Replace` now rotates `previous.tsv` only after a successful, non-cancelled scan.
+- Hardened `Policy.Local` (rejects `.` and `..` segments, canonicalizes via `Path.GetFullPath`, checks cloud placeholders up the ancestor chain) and `Policy.Eligible` (handles `null` roots safely).
+- Aligned `ConfirmationDialog` simulated preview mode with a neutral `"Simulate action"` button, `"Simulated preview — nothing is moved or deleted."` footer note, non-scrolling layout, and proper `ShowSimulatedConfirmation` outcome handling in `RecoveryWizardView` while keeping `ShowConfirmation` returning `false` for simulated dialogs.
+
+### Storage Accuracy & History
+- Checked cloud placeholders **before** `REPARSE_POINT` for both files and directories in `Scan.cs` and `Duplicates.cs`, and added post-`CreateFile` handle attribute re-verification to prevent TOCTOU hydration/reparse swaps.
+- Replaced mutable static scan state in `Scan.cs` with per-run `ScanState`; made folder matching case-insensitive and UNC-safe.
+- Fixed `History.ListSnapshots` double-counting by summing deduplicated `Drive` rows (falling back to depth-0 `Folder` rows).
+- Switched forecast regression to mean-centered OLS requiring ≥ 3 distinct calendar days and ≥ 2 days span; time-gated sudden-drop detection to 7 days; added `SafeAbs(long)` for `long.MinValue` (also applied in `AppServices.FormatSignedBytes`).
+- Protected folders directly containing `.sqlite`, `.sqlite3`, `.db`, `.mdf`, `.ldf`, or virtual disks in `DevIntel.cs`, and aligned `AutoCleanupEligible = false` for artifact kinds unsupported by `Policy.Eligible`.
+
+### Windows Integration, Usability & Accessibility
+- Added per-user single-instance GUI mutex (`Local\StorageWatchUI`), launched UI out-of-process from `/check`, and added clean exit disposal (`MainWindow.DisposeForExit`).
+- Hardened `schedule.ps1` and `SchedulerService.cs`: no longer swallows `Get-ScheduledTask` errors, converts UTC/offset `StartBoundary` to local time, preserves custom trigger minutes (e.g. `09:30`) unless the user explicitly changes the hour, runs PowerShell asynchronously with UTF-8 encoding and timeout kill, and displays live Task Scheduler status in Settings → Monitoring.
+- Updated `TrayService.cs` to follow the Windows taskbar theme (`SystemUsesLightTheme`) and High Contrast, and fixed an unmanaged `HICON` leak in `BrandAssets.cs`.
+- Defaulted fresh `Settings.ScheduledMonitoringEnabled` to `false` (explicit opt-in), improved `OnboardingView` (deferred saves until Finish, cached Back state, `Escape` handling, plain-language copy), and upgraded `HelpContent.Search` with everyday synonyms and ranked partial-token fallback (**13/13** everyday questions verified).
+- Added a **13th glossary entry** (`GiB (vs Windows GB)`), fixed `TutorialEngine` spotlight mappings (`alerts` → `settings.monitoring`, `step-dev-dups` → `Duplicates`/`nav.duplicates`), removed side effects from `SettingsView.GetSpotlightTarget`, and dynamically resolved all version badges to `3.0.0-rc.3`.
+- Added placeholder text and accessible naming to the Dashboard folder search field, converted `TitleBar` search trigger to a focusable `Button`, added `SwComboBox` keyboard focus ring, fixed High Contrast token restoration in `DesignTokens.cs`, and preserved `ZoomHost` (`Ctrl+`/`Ctrl-` 80%–150% UI zoom).
+- Hardened `scripts/upgrade-local.ps1` (millisecond+GUID backup/stage uniqueness, regular-file `-InstallDir` rejection, clean-install rollback cleanup) and `scripts/package-release.ps1` (strict manifest check, `storagewatch.portable`/`backup-*` guards, default `3.0.0-rc.3`).
+- Removed unused `WindowsFormsIntegration.dll` reference from `build.ps1`.
+- Added `tests/Rc3Tests.cs` (**42** new checks + **7** `ZoomHost` checks; total **330 passing**).
+
 ## [3.0.0-rc.2] — Unreleased
 
 ### Added

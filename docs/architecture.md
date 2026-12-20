@@ -1,108 +1,69 @@
-# Storage Watch — Architecture & Technology Evaluation
+# Storage Watch — Architecture
 
-> Reflects the Storage Watch repository (`src\Policy.cs`, `src\Scan.cs`, `src\Watch.cs`, `src\Analysis.cs`, `src\Inspector.cs`, `build.ps1`) and v2.0 modular extensions.
-
----
-
-## 1. Runtime & Build Decision
-
-Storage Watch **retains .NET Framework 4.8 + WinForms + zero-dependency `csc.exe` compilation**.
-
-### Why Not Migrate to WPF, WinUI 3, or .NET 8?
-
-| Dimension | .NET Framework 4.8 + WinForms + `csc.exe` (Retained) | WPF (.NET Framework) | WinUI 3 / Windows App SDK | .NET 8 (WinForms / WPF) |
-| --- | --- | --- | --- | --- |
-| **Output size** | **~41.5 KiB** today (`42,496 B`); **~100 KiB** target for v2.0 | ~50–150 KiB (higher XAML/BAML complexity) | 10s–100s MB (SDK/runtime deps) | ~150 KiB framework-dependent, or **60–150+ MB** self-contained |
-| **Runtime install** | **None** — preinstalled on Windows 10/11 | None | Windows App Runtime required | .NET 8 Desktop Runtime required (unless self-contained) |
-| **Build toolchain** | **Built-in** `Framework64\v4.0.30319\csc.exe` | MSBuild + XAML compiler | Visual Studio / Windows SDK / NuGet | .NET SDK + NuGet restore |
-| **Offline build** | **100% offline**, zero NuGet restore | Needs MSBuild targets | Heavy online SDK/NuGet graph | Needs SDK + NuGet cache |
-| **Cold startup** | **Instant** (native inbox framework, minimal JIT) | Slower (XAML parsing, DirectX init) | Slowest (WinRT/XAML/composition boot) | Fast, but extra deployment friction |
-| **Memory overhead** | **Very low** (GDI `ListView` + `OwnerDraw`) | Higher (WPF visual tree + GPU textures) | Highest (composition + runtime overhead) | Low–moderate |
-| **Auditability** | Entire app fits in a handful of `.cs` files | XAML + code-behind split | Large generated surface | Project files + transitive packages |
-| **Win32 P/Invoke** | Direct (`FindFirstFileEx`, `CreateFile`, `GetFileInformationByHandleEx`) | Same | Same, more interop friction | Same |
-
-### Concrete Engineering Justification
-1. **Single tiny executable (~100 KiB budget):** Users can inspect, copy, or archive one binary smaller than a single JPEG. The current executable is `42,496` bytes.
-2. **Zero runtime install:** Runs out of the box on stock 64-bit Windows machines where .NET Framework 4.8 is already present.
-3. **Built-in compiler & zero supply-chain risk:** `build.ps1` compiles all `src\*.cs` files directly with:
-   ```powershell
-   csc.exe /nologo /warnaserror /optimize+ /target:winexe /reference:Microsoft.VisualBasic.dll /out:bin\StorageWatch.exe $files
-   ```
-   No NuGet restore, no lockfiles, no third-party DLLs, no transitive CVEs.
-4. **Offline-only & low memory:** No background runtimes, no embedded browser engines, no network stacks.
-5. **Fast native UI:** WinForms + `ListView` with `OwnerDraw` share bars provides snappy sorting, filtering, and rendering with minimal GDI overhead.
-
-**Re-evaluation trigger:** Reconsider only if Windows removes inbox .NET Framework 4.8 or if ARM64 native compilation becomes a hard requirement that outweighs zero-install simplicity.
+> Reflects the current Storage Watch v3.0.0-rc.3 WPF architecture on .NET Framework 4.8 (`src/`, `assets/`, `scripts/`, `build.ps1`). The superseded v2.0 WinForms UI files (`Watch.cs`, `Inspector.cs`, `SettingsDialog.cs`, `Treemap.cs`, `TrendChart.cs`) were removed in v3.0.0-rc.2 and remain preserved in the `v2.0.0` Git tag.
 
 ---
 
-## 2. Current v1.x Baseline (As Implemented)
+## 1. Runtime & Build Architecture
 
-| File | Responsibility | Key Details |
-| --- | --- | --- |
-| `src\Policy.cs` | Safety policy & path validation | `Data` (`%LOCALAPPDATA%\StorageWatch\Reports`), `Roots` (`cleanup-roots.txt`), `LowPercent = 15`, `IntervalDays = 7`, `Drives()`, `Local()`, `Inside()`, `Eligible()`, `Request()` (TOCTOU double-check) |
-| `src\Scan.cs` | Full-drive Win32 enumeration | P/Invoke `FindFirstFileEx` / `FindNextFile` / `FindClose` with `\\?\` prefix; skips `WinSxS`, reparse points (`attr & 1024`), depth `>= 256`; atomic `File.Replace` to `folders.tsv` with `previous.tsv` backup |
-| `src\Analysis.cs` | Exact metadata & aggregation | P/Invoke `CreateFile` (`0x80`, share `7`) + `GetFileInformationByHandleEx` (`Standard`, `Compression`, `Identity`); tracks `Children`, `Types`, `Total`, bounded top-100 `Largest`, hard-link `seen` set |
-| `src\Inspector.cs` | Folder inspection WinForms UI | Sortable `ListView` with owner-drawn disk-share bars, `Folder breakdown` / `File types` / `100 largest files` modes, Explorer `/select,` reveal, cancellation, formula-safe UTF-8 BOM CSV export |
-| `src\Watch.cs` | Main app & scheduled `/check` | `Local\StorageWatchReport` mutex, free-space summary & 90-entry `status.txt` log, TSV diffing against `previous.tsv`, search/filter UI, gated single-folder Recycle Bin deletion via `Microsoft.VisualBasic.FileIO` |
-| `build.ps1` | Build & test driver | Compiles `bin\StorageWatch.exe` and (with `-Test`) `bin\Tests.exe` from `src\*.cs`, `tests\Tests.cs`, `tests\AnalysisTests.cs` |
+Storage Watch runs on **Windows 10/11 (64-bit)** using **WPF on inbox .NET Framework 4.8**, compiled offline with the built-in C# compiler (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`, C# 5 syntax, `/warnaserror /optimize+`).
+
+- **Zero external NuGet packages or runtime installers:** Compiles directly against .NET Framework 4.8 and WPF inbox assemblies (`PresentationCore`, `PresentationFramework`, `WindowsBase`, `UIAutomationProvider`, `UIAutomationTypes`, `System.Xaml`, `System.Windows.Forms` for `NotifyIcon` and `FolderBrowserDialog`, `System.Drawing`, `Microsoft.VisualBasic` for Recycle Bin APIs).
+- **Standalone offline operation:** No telemetry, cloud services, accounts, embedded browser engines, or background HTTP servers.
+- **Bundled local assets:** Static **Geist** / **Geist Mono** fonts (SIL OFL 1.1) in `fonts/`, approved multi-resolution `StorageWatch.ico` (16–256 px) and taskbar-theme tray icons in `brand/`, and 61 Lucide vector icon paths compiled into `IconLibrary.cs` (ISC).
 
 ---
 
-## 3. Target v2.0 Modular Architecture
-
-Each module stays a focused `.cs` file in `src\` (one responsibility per file, zero external packages, all compiled together by `csc.exe`):
+## 2. Module Layout
 
 ```text
-StorageWatch.exe (single standalone WinForms binary)
-├── UI Shell
-│   ├── Watch.cs          — Main window, /check entry, scheduled alerts, gated Recycle Bin action
-│   └── Inspector.cs      — Drill-down window, share bars, sorting, filtering, CSV export
-├── Core Services & Domain Modules
-│   ├── Settings.cs       — Local config load/save (thresholds, intervals, exclusions, UI prefs)
-│   ├── Policy.cs         — Non-negotiable safety rules (Local, Drives, Eligible, Request)
-│   ├── Scan.cs           — Win32 FindFirstFileEx walker, cancellation, progress, atomic output
-│   ├── Analysis.cs       — Allocation/compression/hard-link accounting & folder/type/largest buckets
-│   ├── DevIntel.cs       — Marker-verified developer artifact & cache classification + rebuild hints
-│   ├── Duplicates.cs     — Opt-in read-only duplicate finder (size -> partial hash -> SHA-256)
-│   └── History.cs        — Multi-scan snapshot retention & path/drive trend comparison
-└── Verification (compiled separately, never shipped in StorageWatch.exe)
-    ├── Benchmarks        — Repeatable scan, allocation, and hashing timing harness
-    └── Tests             — Deterministic unit/safety tests (Tests.exe via build.ps1 -Test)
+StorageWatch.exe (single standalone WPF binary + fonts/ + brand/ + schedule.ps1)
+├── Core Engine (headless, zero UI dependencies)
+│   ├── src/Policy.cs           — Safety rules: Local, Drives, Eligible, Request (TOCTOU double-check), cloud/reparse checks
+│   ├── src/Scan.cs             — Win32 FindFirstFileEx walker with per-run ScanState, cancellation, atomic File.Replace
+│   ├── src/Analysis.cs         — Allocation, compression, hard-link identity accounting, folder/type/largest buckets
+│   ├── src/DevIntel.cs         — Marker-verified developer artifact classification & DB/virtual-disk protection
+│   ├── src/Duplicates.cs       — Opt-in SHA-256 duplicate finder with TOCTOU handle re-verification & hard-link dedupe
+│   ├── src/History.cs          — Multi-scan snapshots (Drive-row sum, no double-count), mean-centered OLS forecast, diffs
+│   └── src/Settings.cs         — Local settings load/save with opt-in scheduling default (false) & v2.0 migration
+├── Presentation Layer (src/Presentation/)
+│   ├── App.cs                  — Entry point, /check mode, Local\StorageWatchUI mutex, AssemblyInformationalVersion
+│   ├── Services/
+│   │   ├── AppExecutionContext.cs — Centralized Normal / Sample / IsolatedTest mode guard & Generation counter
+│   │   ├── AppServices.cs         — Managed facade enforcing AppExecutionContext on writes, scans, Explorer & cleanup
+│   │   ├── DemoDataProvider.cs    — Synthetic isolated Sample Mode dataset (C:\Sample\... & D:\Sample\...)
+│   │   ├── SchedulerService.cs    — Task Scheduler discovery, reuse, status JSON parsing, guarded Apply/GetLiveStatus
+│   │   ├── HelpContent.cs         — 20 offline help articles, synonym search, 13-term measurement glossary
+│   │   └── TutorialEngine.cs      — Spotlight tour definitions (main tour + contextual mini-tours)
+│   ├── Shell/
+│   │   ├── MainWindow.cs          — Custom WindowChrome shell, navigation, demo transitions, Exit disposal
+│   │   ├── NavigationRail.cs      — Collapsible sidebar (80px / 224px, default expanded) with grouped items
+│   │   └── ZoomHost.cs            — Ctrl+ / Ctrl- UI zoom (80%–150%) for main window and confirmation dialogs
+│   ├── Themes/
+│   │   ├── DesignTokens.cs        — Carbon Dark, Porcelain Light, Follow System, and High Contrast tokens
+│   │   └── ControlStyles.cs       — Reusable accessible templates and keyboard focus rings
+│   ├── Resources/
+│   │   ├── BrandAssets.cs         — Embedded vector mark geometry & safe HICON-disposed tray/window icons
+│   │   ├── BrandFonts.cs          — Private Geist & Geist Mono font loading
+│   │   └── IconLibrary.cs         — 61 bundled Lucide icon paths
+│   ├── Components/                — TitleBar, GlobalSearchOverlay, ConfirmationDialog, TrayService, TutorialOverlay, UiKit, charts/treemap
+│   └── Views/                     — DashboardView, ExplorerView, DuplicateFinderView, DeveloperStorageView, AnalyticsView,
+│                                    HistoryView, CleanupCenterView, RecoveryWizardView, OnboardingView, SettingsView, HelpView
+└── Scripts & Verification (never bundled inside StorageWatch.exe)
+    ├── build.ps1                  — Compiles StorageWatch.exe and (with -Test) runs tests/Tests.exe
+    ├── schedule.ps1               — Per-user Windows Task Scheduler helper (Status/Enable/Disable/Preview)
+    ├── scripts/upgrade-local.ps1  — Manifest-driven staged upgrade with SHA-256 checks, backups & automatic rollback
+    ├── scripts/package-release.ps1— Portable ZIP builder with forbidden-file checks and SHA-256 verification
+    └── tests/                     — 330 automated checks across core, v3, RC.2, and RC.3 suites
 ```
 
-### Dependency Rules
-- `Policy` and `Settings` sit at the base; they **must not** reference WinForms (`System.Windows.Forms`).
-- `Scan` delegates per-file accounting to `Analysis` (or writes summary rows when `report == null`) and consults `Policy` / `DevIntel` for path eligibility and classification.
-- `DevIntel`, `Duplicates`, and `History` are **pure, headless logic modules**—no UI dependencies, directly testable in `Tests.exe`.
-- `Watch` and `Inspector` are thin UI layers orchestrating background `Task.Run()` calls with `CancellationToken` and `IProgress<T>`.
-- `Tests` and `Benchmarks` compile alongside `src\*.cs` without being bundled into `StorageWatch.exe`.
-
 ---
 
-## 4. Shared Data Contracts
+## 3. Safety & Execution-Mode Invariants
 
-Keep contracts minimal, immutable-friendly, and allocation-conscious (matching the `csc.exe` C# 5 syntax target of inbox .NET Framework 4.8):
-
-| Contract | Owner | Purpose |
-| --- | --- | --- |
-| `Analysis.Bucket` | `Analysis.cs` | Unified aggregate (`Name`, `Files`, `Logical`, `Allocated`, `Shared`, `Unknown`) used for child folders, file types, and largest files |
-| `Analysis.Identity` | `Analysis.cs` | Hard-link identity key (`Volume`, `Low`, `High`) for single-counting allocated bytes |
-| `folders.tsv` / `previous.tsv` | `Scan.cs` / `Watch.cs` | Tab-delimited 4-column report: `Kind\tBytes\tLastWriteFileTime\tPath` (`Drive` and `Skipped` footer rows) |
-| `status.txt` | `Watch.cs` / `History.cs` | Rolling 90-entry timestamped free-space log (`yyyy-MM-dd HH:mm   ...`) |
-| `cleanup-roots.txt` | `Policy.cs` | User-authored allowlist of parent directories eligible for single-folder Recycle Bin cleanup |
-| `Row` (view model) | `Watch.cs` | Display row (`path`, `kind`, `size`, `delta`, `modified`, `known`) derived from TSV diff |
-| `DuplicateGroup` *(v2.0)* | `Duplicates.cs` | Read-only group of verified identical files (`Size`, `Sha256`, `Paths[]`) |
-| `DevArtifact` *(v2.0)* | `DevIntel.cs` | Classified folder (`Kind`, `MarkerFile`, `RiskTier`, `RebuildHint`) — display-only, never executed |
-
----
-
-## 5. Extension Points for New Analyzers
-
-Because `Scan.walk()` already handles long-path Win32 enumeration, `WinSxS` skipping, reparse-point safety, depth limiting (`256`), cancellation, and progress throttling, new analyzers should plug into the walk rather than reimplementing filesystem traversal:
-
-1. **Per-file metadata hook:** Today `Scan.walk()` calls `report.Visit(path, bytesOnPath, e.attr)` on every non-directory entry. Extending or wrapping this hook allows new analyzers (e.g., age buckets, duplicate size indexing, media/VM categorizers) to reuse a single pass over the disk.
-2. **Directory classification hook (`DevIntel`):** Replace the inline `if/else` chain in `Scan.walk()` (lines 93–102) with a deterministic lookup against marker-verified rules (`folderName` + required sibling marker file such as `package.json` or `Cargo.toml`).
-3. **Policy coupling invariant:** Any new `DevIntel` rule that becomes eligible for Recycle Bin cleanup **must** also add explicit verification in `Policy.Eligible()`. Detection alone never grants cleanup permission.
-4. **Post-scan aggregators:** `History` and `Duplicates` run *outside* the hot `FindFirstFileEx` loop—`History` consumes finalized scan outputs, and `Duplicates` runs on demand against a user-selected subtree so default scan latency stays untouched.
-5. **Testability requirement:** Every new analyzer must compile cleanly under `csc.exe /warnaserror` and expose internal/headless entry points callable directly from `Tests.exe` without launching a WinForms message loop.
+1. **Centralized execution context:** `AppExecutionContext` separates `Normal`, `Sample`, and `IsolatedTest`. Every mutating/OS-interacting service method (`AppServices` and `SchedulerService`) enforces `GuardProductionOperation` / `RequireProductionOperation`.
+2. **Async callback isolation:** Entering or exiting Sample Mode increments `AppExecutionContext.Generation`. Background scan, duplicate, recovery, and scheduler callbacks verify both generation and mode before updating UI or state.
+3. **Read-only scanning & Recycle-Bin-only cleanup:** `Policy.Request` verifies eligibility before and after `CleanupConfirmationDialog` (default focus on **Cancel**, `IsDefault = true`). Real cleanup uses `Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin` with no permanent-delete fallback.
+4. **Simulated preview isolation:** `CleanupConfirmationDialog.ShowSimulatedConfirmation` uses a neutral `"Simulate action"` control and never sets `_confirmed = true`; `ShowConfirmation` always returns `false` for simulated dialogs.
+5. **Atomic report persistence:** `Scan.Run` rotates `previous.tsv` via `File.Replace` only after a successful, non-cancelled scan completes.
+6. **Non-overlapping snapshot accounting:** `History.ListSnapshots` sums deduplicated `Drive` rows (falling back to depth-0 `Folder` rows) so nested folders are never double-counted.
