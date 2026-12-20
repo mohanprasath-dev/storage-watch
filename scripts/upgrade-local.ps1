@@ -325,6 +325,11 @@ function Restore-FromBackup {
 
 $tempExtractDir = $null
 $stageDir = $null
+$createdInstallDir = $false
+$createdBackupDir = $null
+$backedUpFileCount = 0
+$cleanInstallRollbackSucceeded = $false
+$resolvedInstallDir = $null
 
 try {
 	# Resolve source package / directory
@@ -388,6 +393,10 @@ try {
 	$sourceExeEntry = $manifest.Entries | Where-Object { $_.RelativePath -eq 'StorageWatch.exe' } | Select-Object -First 1
 	$sourceVersion = Get-ExeVersionText -ExePath $sourceExeEntry.SourcePath
 
+	$installDirExistsAsFile = Test-Path -LiteralPath $InstallDir -PathType Leaf
+	if ($installDirExistsAsFile) {
+		throw "InstallDir '$InstallDir' points to an existing regular file, not a directory."
+	}
 	$installDirExists = Test-Path -LiteralPath $InstallDir -PathType Container
 	$resolvedInstallDir = if ($installDirExists) {
 		(Resolve-Path -LiteralPath $InstallDir).Path
@@ -399,8 +408,9 @@ try {
 	$existingVersion = Get-ExeVersionText -ExePath $targetExe
 
 	$procStatus = Get-RunningTargetProcesses -TargetExePath $targetExe
-	$timestamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
-	$backupDir = Join-Path $resolvedInstallDir "backup-before-upgrade-$timestamp"
+	$timestamp = (Get-Date).ToString('yyyyMMdd-HHmmss-fff')
+	$uniqueSuffix = [Guid]::NewGuid().ToString('N').Substring(0, 6)
+	$backupDir = Join-Path $resolvedInstallDir "backup-before-upgrade-$timestamp-$uniqueSuffix"
 
 	# Report existing user data items that will never be touched.
 	$foundDataItems = @()
@@ -455,6 +465,7 @@ try {
 	if (-not $installDirExists) {
 		New-Item -ItemType Directory -Force -Path $resolvedInstallDir | Out-Null
 		$resolvedInstallDir = (Resolve-Path -LiteralPath $resolvedInstallDir).Path
+		$createdInstallDir = $true
 	}
 
 	# Step 1: Create timestamped backup directory of previous application files (excluding Reports\ and user data).
@@ -469,6 +480,7 @@ try {
 	$newlyAddedFiles = @()
 
 	New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+	$createdBackupDir = $backupDir
 	foreach ($entry in $manifest.Entries) {
 		$rel = $entry.RelativePath
 		$destPath = Join-Path $resolvedInstallDir $rel
@@ -521,12 +533,13 @@ try {
 		backedUpFiles = @($backedUpFiles)
 		newlyAddedFiles = @($newlyAddedFiles)
 	}
+	$backedUpFileCount = $backedUpFiles.Count
 	$backupManifestJson = $backupManifest | ConvertTo-Json -Depth 5
 	[System.IO.File]::WriteAllText((Join-Path $backupDir 'backup-manifest.json'), $backupManifestJson, (New-Object System.Text.UTF8Encoding($false)))
 	Write-Host "==> Backup created: $backupDir ($($backedUpFiles.Count) file(s) backed up)" -ForegroundColor Cyan
 
 	# Step 2: Stage all new files beside target and verify SHA-256 before modifying target.
-	$stageDir = Join-Path $resolvedInstallDir (".upgrade-stage-$timestamp-$PID")
+	$stageDir = Join-Path $resolvedInstallDir (".upgrade-stage-$timestamp-$uniqueSuffix-$PID")
 	New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 	foreach ($entry in $manifest.Entries) {
 		$stagePath = Join-Path $stageDir $entry.RelativePath
@@ -579,6 +592,9 @@ try {
 		Write-Host "==> Starting automatic rollback from $backupDir..." -ForegroundColor Yellow
 		$rollback = Restore-FromBackup -BackupDir $backupDir -TargetDir $resolvedInstallDir -BackupManifest $backupManifest
 		if ($rollback.Success) {
+			if ($backupManifest.isCleanInstall) {
+				$cleanInstallRollbackSucceeded = $true
+			}
 			Write-Host "Rollback SUCCEEDED: restored $($rollback.RestoredCount) file(s), removed $($rollback.RemovedNewCount) newly added file(s). User data untouched." -ForegroundColor Green
 		} else {
 			Write-Host "Rollback COMPLETED WITH ERRORS: $($rollback.Errors -join '; ')" -ForegroundColor Red
@@ -603,6 +619,24 @@ try {
 } finally {
 	if ($stageDir -and (Test-Path -LiteralPath $stageDir -PathType Container)) {
 		try { Remove-Item -LiteralPath $stageDir -Recurse -Force } catch { }
+	}
+	if ($cleanInstallRollbackSucceeded) {
+		if ($createdBackupDir -and $backedUpFileCount -eq 0 -and (Test-Path -LiteralPath $createdBackupDir -PathType Container)) {
+			try {
+				$bakItems = @(Get-ChildItem -LiteralPath $createdBackupDir -Force -ErrorAction SilentlyContinue)
+				$onlyManifestOrEmpty = ($bakItems.Count -eq 0) -or ($bakItems.Count -eq 1 -and -not $bakItems[0].PSIsContainer -and $bakItems[0].Name -eq 'backup-manifest.json')
+				if ($onlyManifestOrEmpty) {
+					Remove-Item -LiteralPath $createdBackupDir -Recurse -Force
+				}
+			} catch { }
+		}
+		if ($createdInstallDir -and $resolvedInstallDir -and (Test-Path -LiteralPath $resolvedInstallDir -PathType Container)) {
+			try {
+				if (@(Get-ChildItem -LiteralPath $resolvedInstallDir -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+					Remove-Item -LiteralPath $resolvedInstallDir -Force
+				}
+			} catch { }
+		}
 	}
 	if ($tempExtractDir -and (Test-Path -LiteralPath $tempExtractDir -PathType Container)) {
 		try { Remove-Item -LiteralPath $tempExtractDir -Recurse -Force } catch { }

@@ -12,7 +12,7 @@ using System.Windows.Media;
 [assembly: AssemblyProduct("Storage Watch")]
 [assembly: AssemblyVersion("3.0.0.0")]
 [assembly: AssemblyFileVersion("3.0.0.0")]
-[assembly: AssemblyInformationalVersion("3.0.0-rc.2")]
+[assembly: AssemblyInformationalVersion("3.0.0-rc.3")]
 
 // Entry point for Storage Watch v3.0.
 // Preserves the exact /check scheduled task contract from v2.0.0 with zero destructive behavior.
@@ -118,22 +118,43 @@ internal static class StorageWatchApp
 			MessageBoxResult.No);
 
 		if (open == MessageBoxResult.Yes)
-			LaunchWpfApplication(settings, drives);
+		{
+			try
+			{
+				string exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+			}
+			catch
+			{
+				LaunchWpfApplication(settings, drives);
+			}
+		}
 	}
 
 	private static void LaunchWpfApplication(Settings settings, List<DriveMetric> initialDrives)
 	{
-		Application app = new Application();
-		app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+		bool createdNew;
+		using (System.Threading.Mutex uiMutex = new System.Threading.Mutex(true, @"Local\StorageWatchUI", out createdNew))
+		{
+			if (!createdNew)
+			{
+				MessageBox.Show("Storage Watch is already open.", "Storage Watch", MessageBoxButton.OK, MessageBoxImage.Information);
+				return;
+			}
 
-		// Initialize theme resources and Geist fonts BEFORE creating any window to prevent dark-mode white flash.
-		BrandFonts.EnsureInitialized();
-		DesignTokens.Initialize(settings.ThemeMode, settings.ReducedMotion);
-		ControlStyles.Register(app.Resources);
+			Application app = new Application();
+			app.ShutdownMode = ShutdownMode.OnMainWindowClose;
 
-		MainWindow window = new MainWindow(settings, initialDrives);
-		app.MainWindow = window;
-		app.Exit += delegate { DesignTokens.Shutdown(); };
-		app.Run(window);
+			// Initialize theme resources and Geist fonts BEFORE creating any window to prevent dark-mode white flash.
+			BrandFonts.EnsureInitialized();
+			DesignTokens.Initialize(settings.ThemeMode, settings.ReducedMotion);
+			ControlStyles.Register(app.Resources);
+
+			MainWindow window = new MainWindow(settings, initialDrives);
+			app.MainWindow = window;
+			app.SessionEnding += delegate { window.DisposeForExit(); DesignTokens.Shutdown(); };
+			app.Exit += delegate { window.DisposeForExit(); DesignTokens.Shutdown(); };
+			app.Run(window);
+		}
 	}
 }

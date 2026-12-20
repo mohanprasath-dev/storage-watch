@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-	[string]$Version = '3.0.0-rc.1',
+	[string]$Version = '3.0.0-rc.3',
 	[string]$OutputDir = 'dist'
 )
 
@@ -45,9 +45,11 @@ try {
 	if (Test-Path -LiteralPath (Join-Path $repoRoot 'docs\user-guide.md')) {
 		Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\user-guide.md') -Destination (Join-Path $stageDir 'user-guide.md') -Force
 	}
-	if (Test-Path -LiteralPath (Join-Path $repoRoot 'assets\icons\LUCIDE-LICENSE.txt')) {
-		Copy-Item -LiteralPath (Join-Path $repoRoot 'assets\icons\LUCIDE-LICENSE.txt') -Destination (Join-Path $stageDir 'LUCIDE-LICENSE.txt') -Force
+	$lucideSrc = Join-Path $repoRoot 'assets\icons\LUCIDE-LICENSE.txt'
+	if (-not (Test-Path -LiteralPath $lucideSrc -PathType Leaf)) {
+		throw "Required manifest file missing: $lucideSrc"
 	}
+	Copy-Item -LiteralPath $lucideSrc -Destination (Join-Path $stageDir 'LUCIDE-LICENSE.txt') -Force
 
 	# Copy bundled offline Geist & Geist Mono fonts + OFL license
 	$stageFonts = Join-Path $stageDir 'fonts'
@@ -59,18 +61,49 @@ try {
 	New-Item -ItemType Directory -Force -Path $stageBrand | Out-Null
 	foreach ($ico in @('StorageWatch.ico', 'tray-dark.ico', 'tray-light.ico')) {
 		$icoSrc = Join-Path $repoRoot (Join-Path 'assets\brand' $ico)
-		if (Test-Path -LiteralPath $icoSrc) {
-			Copy-Item -LiteralPath $icoSrc -Destination (Join-Path $stageBrand $ico) -Force
+		if (-not (Test-Path -LiteralPath $icoSrc -PathType Leaf)) {
+			throw "Required manifest file missing: $icoSrc"
 		}
+		Copy-Item -LiteralPath $icoSrc -Destination (Join-Path $stageBrand $ico) -Force
 	}
 
-	# Safety verification: reject private reports, configs, env files, or leaked local user paths.
-	$forbiddenNames = @('cleanup-roots.txt', 'status.txt', 'notice.txt', 'monitored-drives.txt', '.env')
+	# Verify all required manifest files are present in stage.
+	$requiredManifestFiles = @(
+		'StorageWatch.exe',
+		'schedule.ps1',
+		'fonts\Geist-OFL-LICENSE.txt',
+		'brand\StorageWatch.ico',
+		'brand\tray-dark.ico',
+		'brand\tray-light.ico',
+		'LUCIDE-LICENSE.txt'
+	)
+	foreach ($reqRel in $requiredManifestFiles) {
+		$reqPath = Join-Path $stageDir $reqRel
+		if (-not (Test-Path -LiteralPath $reqPath -PathType Leaf)) {
+			throw "Required manifest file missing in stage: $reqRel"
+		}
+	}
+	$stagedTtfFiles = @(Get-ChildItem -LiteralPath $stageFonts -Filter '*.ttf' -File -ErrorAction SilentlyContinue)
+	if ($stagedTtfFiles.Count -eq 0) {
+		throw "Required manifest files missing in stage: no fonts\*.ttf files found."
+	}
+
+	# Safety verification: reject private reports, configs, portable markers, backup folders, env files, or leaked local user paths.
+	$forbiddenNames = @('cleanup-roots.txt', 'status.txt', 'notice.txt', 'monitored-drives.txt', 'storagewatch.portable', '.env')
 	$forbiddenExts = @('.tsv', '.ini', '.env', '.pem', '.key', '.pfx')
 	$allStaged = Get-ChildItem -LiteralPath $stageDir -Recurse -File
 	foreach ($f in $allStaged) {
 		$lower = $f.Name.ToLowerInvariant()
-		if ($forbiddenNames -contains $lower -or $lower.StartsWith('.env')) {
+		$relLower = $f.FullName.Substring($stageDir.Length).TrimStart('\', '/').ToLowerInvariant()
+		$segments = $relLower.Split([char[]]@('\', '/'))
+		$hasBackupSegment = $false
+		foreach ($seg in $segments) {
+			if ($seg.StartsWith('backup-')) {
+				$hasBackupSegment = $true
+				break
+			}
+		}
+		if ($forbiddenNames -contains $lower -or $lower.StartsWith('.env') -or $lower.StartsWith('backup-') -or $hasBackupSegment) {
 			throw "Forbidden file detected in stage: $($f.FullName)"
 		}
 		if ($forbiddenExts -contains $f.Extension.ToLowerInvariant()) {
@@ -134,7 +167,7 @@ Place an empty ``StorageWatch.portable`` file next to ``StorageWatch.exe`` to st
 
 ## Upgrading from v2.0.0
 
-Existing v2.0.0 configuration, ``folders.tsv``, ``history-free.tsv``, ``cleanup-roots.txt``, and ``monitored-drives.txt`` files are preserved automatically. Close Storage Watch before replacing ``StorageWatch.exe``, and copy the ``fonts\`` and ``brand\`` folders alongside it. Back up your existing ``StorageWatch.exe`` first so you can roll back cleanly at any time.
+Existing v2.0.0 configuration, ``folders.tsv``, ``history-free.tsv``, ``cleanup-roots.txt``, and ``monitored-drives.txt`` files are preserved automatically. Close Storage Watch before replacing ``StorageWatch.exe``, and copy ``schedule.ps1`` plus the ``fonts\`` and ``brand\`` folders alongside it. Back up your existing ``StorageWatch.exe`` first (or use ``scripts\upgrade-local.ps1``) so you can roll back cleanly at any time.
 
 ## Rollback
 

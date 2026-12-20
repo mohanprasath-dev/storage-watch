@@ -135,20 +135,38 @@ function Get-TaskTriggerTimeText {
 	}
 	$triggers = @($Task.Triggers)
 	foreach ($trigger in $triggers) {
-		if ($null -eq $trigger) {
+		if ($null -eq $trigger -or $null -eq $trigger.StartBoundary) {
 			continue
 		}
-		$boundary = [string]$trigger.StartBoundary
-		if (-not [string]::IsNullOrWhiteSpace($boundary)) {
-			if ($boundary -match 'T(\d{2}:\d{2})') {
-				return $Matches[1]
+		if ($trigger.StartBoundary -is [datetime]) {
+			$dtVal = [datetime]$trigger.StartBoundary
+			if ($dtVal.Kind -eq [System.DateTimeKind]::Utc) {
+				$dtVal = $dtVal.ToLocalTime()
 			}
-			try {
-				$parsed = [datetime]::Parse($boundary, [System.Globalization.CultureInfo]::InvariantCulture)
-				return $parsed.ToString('HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)
-			} catch {
-				# Try next trigger if this boundary cannot be parsed.
+			return $dtVal.ToString('HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)
+		}
+		$boundary = ([string]$trigger.StartBoundary).Trim()
+		if ([string]::IsNullOrWhiteSpace($boundary)) {
+			continue
+		}
+		# Explicit UTC ('Z') or numeric offset ('+HH:mm', '-HH:mm', '+HHmm', '-HHmm'): convert to local time.
+		if ($boundary -match '(Z|[+\-]\d{2}:\d{2}|[+\-]\d{4})$') {
+			$dto = [datetimeoffset]::MinValue
+			if ([datetimeoffset]::TryParse($boundary, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$dto)) {
+				return $dto.ToLocalTime().ToString('HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)
 			}
+		}
+		if ($boundary -match 'T(\d{2}:\d{2})') {
+			return $Matches[1]
+		}
+		try {
+			$parsed = [datetime]::Parse($boundary, [System.Globalization.CultureInfo]::InvariantCulture)
+			if ($parsed.Kind -eq [System.DateTimeKind]::Utc) {
+				$parsed = $parsed.ToLocalTime()
+			}
+			return $parsed.ToString('HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)
+		} catch {
+			# Try next trigger if this boundary cannot be parsed.
 		}
 	}
 	return $null
@@ -258,12 +276,12 @@ function Resolve-TargetExePath {
 	throw "StorageWatch.exe was not found at '$candidate'."
 }
 
-function Get-AllScheduledTasksSafe {
-	try {
-		return @(Get-ScheduledTask -ErrorAction Stop)
-	} catch {
+function Get-AllScheduledTasks {
+	$raw = Get-ScheduledTask -ErrorAction Stop
+	if ($null -eq $raw) {
 		return @()
 	}
+	return @($raw)
 }
 
 $identityInfo = Get-StorageWatchIdentityInfo
@@ -272,7 +290,26 @@ $requestedDateTime = Parse-RequestedTime -TimeInput $At
 $requestedTimeText = if ($null -ne $requestedDateTime) { $requestedDateTime.ToString('HH:mm', [System.Globalization.CultureInfo]::InvariantCulture) } else { $null }
 $preserveEnabledState = $PreserveEnabled.IsPresent -or (-not $hasExplicitAt)
 
-$allTasks = Get-AllScheduledTasksSafe
+try {
+	$allTasks = Get-AllScheduledTasks
+} catch {
+	$queryErrorMessage = "Failed to query Task Scheduler: $($_.Exception.Message)"
+	[pscustomobject]@{
+		mode = $Mode
+		actionKind = 'Error'
+		error = $true
+		message = $queryErrorMessage
+		sidTaskName = $identityInfo.SidTaskName
+		matchedCount = 0
+		duplicateDetected = $false
+		enabled = $false
+		taskName = ''
+		dailyTime = $null
+		tasks = @()
+		summary = $queryErrorMessage
+	} | ConvertTo-Json -Depth 5
+	exit 1
+}
 $matchedTasks = @()
 foreach ($t in $allTasks) {
 	if (Test-IsOwnedStorageWatchTask -Task $t -ExpectedExeName 'StorageWatch.exe') {
@@ -321,12 +358,18 @@ if ($Mode -eq 'Status') {
 		$summary = "Compatible task '$($singleDto.taskName)' found ($stateLabel$timeLabel)."
 	}
 	$anyEnabled = (@($matchedDtos | Where-Object { $_.enabled })).Count -gt 0
+	$primaryTaskName = if ($matchedDtos.Count -eq 1) { $matchedDtos[0].taskName } else { '' }
+	$primaryDailyTime = if ($matchedDtos.Count -eq 1) { $matchedDtos[0].dailyTime } else { $null }
 	$statusObj = [pscustomobject]@{
 		mode = 'Status'
+		actionKind = $recommendedAction
+		error = $false
 		sidTaskName = $identityInfo.SidTaskName
 		matchedCount = $matchedDtos.Count
 		duplicateDetected = $duplicateDetected
 		enabled = $anyEnabled
+		taskName = $primaryTaskName
+		dailyTime = $primaryDailyTime
 		recommendedAction = $recommendedAction
 		tasks = @($matchedDtos)
 		summary = $summary
@@ -448,17 +491,20 @@ if ($Mode -eq 'Disable') {
 # Mode = Enable
 if ($duplicateDetected) {
 	$names = ($matchedDtos | ForEach-Object { $_.taskName }) -join ', '
+	$dupSummary = "DuplicateDetected=true: multiple compatible Storage Watch tasks found ($names). No third task was created and no existing task was modified."
 	$dupResult = [pscustomobject]@{
 		mode = 'Enable'
 		actionKind = 'ReportDuplicate'
+		error = $true
+		message = $dupSummary
 		targetTaskName = ''
 		duplicateDetected = $true
 		preservedTime = $null
 		matchedTasks = @($matchedDtos)
-		summary = "DuplicateDetected=true: multiple compatible Storage Watch tasks found ($names). No third task was created and no existing task was modified."
+		summary = $dupSummary
 	}
 	$dupResult | ConvertTo-Json -Depth 5
-	throw $dupResult.summary
+	exit 1
 }
 
 $exe = Resolve-TargetExePath -OverrideExePath $ExePath

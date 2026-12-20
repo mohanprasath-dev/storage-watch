@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 
 internal sealed class ScheduledTaskRecord
@@ -23,6 +24,19 @@ internal enum TaskActionKind
 	ReportDuplicate,
 	NoChange,
 	NoneFound
+}
+
+internal sealed class ScheduledTaskStatus
+{
+	internal bool QuerySucceeded { get; set; }
+	internal string RawJson { get; set; }
+	internal string Summary { get; set; }
+	internal string ActionKind { get; set; }
+	internal bool Enabled { get; set; }
+	internal int MatchedCount { get; set; }
+	internal bool DuplicateDetected { get; set; }
+	internal string TaskName { get; set; }
+	internal string DailyTime { get; set; }
 }
 
 internal sealed class TaskPlan
@@ -200,48 +214,63 @@ internal static class SchedulerService
 		return null;
 	}
 
-	internal static string GetLiveStatus()
+	internal static ScheduledTaskStatus GetLiveStatus()
 	{
+		string blockedReason;
+		if (!AppExecutionContext.GuardProductionOperation("query scheduled task status", out blockedReason))
+			return CreateStatusError(blockedReason);
+
 		string script = ResolveScriptPath();
 		if (string.IsNullOrEmpty(script))
-			return "{\"mode\":\"Status\",\"matchedCount\":0,\"duplicateDetected\":false,\"enabled\":false,\"recommendedAction\":\"NoneFound\",\"tasks\":[],\"summary\":\"schedule.ps1 was not found next to the application.\"}";
+			return CreateStatusError("schedule.ps1 was not found next to the application.");
 
-		try
+		string args = "-NonInteractive -NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -Mode Status";
+		int exitCode;
+		string stdout;
+		string stderr;
+		bool timedOut;
+		string launchError;
+		bool ran = RunPowerShell(args, 15000, out exitCode, out stdout, out stderr, out timedOut, out launchError);
+
+		if (timedOut)
+			return CreateStatusError("Timed out while querying scheduled task status.");
+
+		if (!ran)
+			return CreateStatusError(string.IsNullOrEmpty(launchError) ? "Could not launch PowerShell to query task status." : launchError);
+
+		string trimmedOut = stdout == null ? string.Empty : stdout.Trim();
+		if (trimmedOut.Length > 0)
 		{
-			string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -Mode Status";
-			ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", args);
-			psi.UseShellExecute = false;
-			psi.CreateNoWindow = true;
-			psi.RedirectStandardOutput = true;
-			psi.RedirectStandardError = true;
-			using (Process proc = Process.Start(psi))
-			{
-				if (proc == null)
-					return "{\"mode\":\"Status\",\"matchedCount\":0,\"duplicateDetected\":false,\"enabled\":false,\"recommendedAction\":\"NoneFound\",\"tasks\":[],\"summary\":\"Could not launch PowerShell to query task status.\"}";
-
-				string stdout = proc.StandardOutput.ReadToEnd();
-				string stderr = proc.StandardError.ReadToEnd();
-				if (!proc.WaitForExit(15000))
-				{
-					try { proc.Kill(); } catch { }
-					return "{\"mode\":\"Status\",\"matchedCount\":0,\"duplicateDetected\":false,\"enabled\":false,\"recommendedAction\":\"NoneFound\",\"tasks\":[],\"summary\":\"Timed out while querying scheduled task status.\"}";
-				}
-				if (proc.ExitCode == 0 && !string.IsNullOrEmpty(stdout) && stdout.Trim().Length > 0)
-					return stdout.Trim();
-
-				string err = string.IsNullOrEmpty(stderr) ? "Could not query scheduled task status." : stderr.Trim().Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ");
-				return "{\"mode\":\"Status\",\"matchedCount\":0,\"duplicateDetected\":false,\"enabled\":false,\"recommendedAction\":\"NoneFound\",\"tasks\":[],\"summary\":\"" + err + "\"}";
-			}
+			ScheduledTaskStatus parsed = ParseStatusJson(trimmedOut, exitCode == 0);
+			if (parsed != null)
+				return parsed;
 		}
-		catch (Exception ex)
-		{
-			string err = (ex.Message ?? "Unexpected error").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ");
-			return "{\"mode\":\"Status\",\"matchedCount\":0,\"duplicateDetected\":false,\"enabled\":false,\"recommendedAction\":\"NoneFound\",\"tasks\":[],\"summary\":\"" + err + "\"}";
-		}
+
+		if (exitCode == 0)
+			return CreateStatusError("Scheduled task status query returned an empty or unreadable response.");
+
+		string trimmedErr = stderr == null ? string.Empty : stderr.Trim();
+		if (trimmedErr.Length > 0)
+			return CreateStatusError(trimmedErr);
+
+		return CreateStatusError("Could not query scheduled task status.");
 	}
 
 	internal static bool Apply(bool enable, int hour, out string message)
 	{
+		int? nullableHour = (hour >= 0 && hour <= 23) ? (int?)hour : null;
+		return Apply(enable, nullableHour, out message);
+	}
+
+	internal static bool Apply(bool enable, int? hour, out string message)
+	{
+		string guardReason;
+		if (!AppExecutionContext.GuardProductionOperation("configure scheduled task", out guardReason))
+		{
+			message = guardReason;
+			return false;
+		}
+
 		try
 		{
 			string script = ResolveScriptPath();
@@ -251,57 +280,569 @@ internal static class SchedulerService
 				return false;
 			}
 
-			string mode = enable ? "Enable" : "Disable";
-			string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -Mode " + mode;
-			string timeArg = null;
-			if (enable && hour >= 0 && hour <= 23)
+			if (enable && hour.HasValue && (hour.Value < 0 || hour.Value > 23))
 			{
-				timeArg = string.Format(CultureInfo.InvariantCulture, "{0:00}:00", hour);
+				message = "Invalid daily check hour. Expected 0 to 23.";
+				return false;
+			}
+
+			string mode = enable ? "Enable" : "Disable";
+			string args = "-NonInteractive -NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -Mode " + mode;
+			string timeArg = null;
+			if (enable && hour.HasValue)
+			{
+				timeArg = string.Format(CultureInfo.InvariantCulture, "{0:00}:00", hour.Value);
 				args = args + " -At " + timeArg;
 			}
 
-			ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", args);
-			psi.UseShellExecute = false;
-			psi.CreateNoWindow = true;
-			psi.RedirectStandardOutput = true;
-			psi.RedirectStandardError = true;
-			using (Process proc = Process.Start(psi))
+			int exitCode;
+			string stdout;
+			string stderr;
+			bool timedOut;
+			string launchError;
+			bool ran = RunPowerShell(args, 15000, out exitCode, out stdout, out stderr, out timedOut, out launchError);
+
+			if (timedOut)
 			{
-				if (proc == null)
-				{
-					message = "Could not launch PowerShell to configure the scheduled task.";
-					return false;
-				}
-				string stdout = proc.StandardOutput.ReadToEnd();
-				string stderr = proc.StandardError.ReadToEnd();
-				if (!proc.WaitForExit(15000))
-				{
-					try { proc.Kill(); } catch { }
-					message = "Timed out while updating the scheduled task.";
-					return false;
-				}
-				if (proc.ExitCode == 0)
-				{
-					if (enable)
-						message = timeArg != null ? "Daily scheduled check enabled for " + timeArg + "." : "Scheduled task updated while preserving existing schedule time.";
-					else
-						message = "Daily scheduled check disabled.";
-					return true;
-				}
-				if (!string.IsNullOrEmpty(stderr) && stderr.Trim().Length > 0)
-					message = stderr.Trim();
-				else if (!string.IsNullOrEmpty(stdout) && stdout.Trim().Length > 0)
-					message = stdout.Trim();
-				else
-					message = "Could not update the scheduled task.";
+				message = "Timed out while updating the scheduled task.";
 				return false;
 			}
+
+			if (!ran)
+			{
+				message = string.IsNullOrEmpty(launchError) ? "Could not launch PowerShell to configure the scheduled task." : launchError;
+				return false;
+			}
+
+			string trimmedOut = stdout == null ? string.Empty : stdout.Trim();
+			ScheduledTaskStatus parsed = trimmedOut.Length > 0 ? ParseStatusJson(trimmedOut, exitCode == 0) : null;
+
+			if (exitCode == 0 && (parsed == null || parsed.QuerySucceeded))
+			{
+				if (parsed != null && !string.IsNullOrEmpty(parsed.Summary))
+					message = parsed.Summary;
+				else if (enable)
+					message = timeArg != null ? "Daily scheduled check enabled for " + timeArg + "." : "Scheduled task updated while preserving existing schedule time.";
+				else
+					message = "Daily scheduled check disabled.";
+				return true;
+			}
+
+			if (parsed != null && !string.IsNullOrEmpty(parsed.Summary))
+				message = parsed.Summary;
+			else if (!string.IsNullOrEmpty(stderr) && stderr.Trim().Length > 0)
+				message = stderr.Trim();
+			else if (trimmedOut.Length > 0)
+				message = trimmedOut;
+			else
+				message = "Could not update the scheduled task.";
+			return false;
 		}
 		catch (Exception ex)
 		{
 			message = ex.Message;
 			return false;
 		}
+	}
+
+	internal static string JsonEscape(string value)
+	{
+		if (string.IsNullOrEmpty(value))
+			return string.Empty;
+
+		StringBuilder sb = new StringBuilder(value.Length + 8);
+		for (int i = 0; i < value.Length; i++)
+		{
+			char c = value[i];
+			switch (c)
+			{
+				case '\\': sb.Append("\\\\"); break;
+				case '"': sb.Append("\\\""); break;
+				case '\b': sb.Append("\\b"); break;
+				case '\f': sb.Append("\\f"); break;
+				case '\n': sb.Append("\\n"); break;
+				case '\r': sb.Append("\\r"); break;
+				case '\t': sb.Append("\\t"); break;
+				default:
+					if (c < ' ')
+						sb.Append("\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture));
+					else
+						sb.Append(c);
+					break;
+			}
+		}
+		return sb.ToString();
+	}
+
+	private static ScheduledTaskStatus CreateStatusError(string message)
+	{
+		string safeMsg = string.IsNullOrEmpty(message) ? "Could not query scheduled task status." : message;
+		string raw = "{\"mode\":\"Status\",\"actionKind\":\"Error\",\"error\":true,\"matchedCount\":0,\"duplicateDetected\":false,\"enabled\":false,\"taskName\":\"\",\"dailyTime\":null,\"tasks\":[],\"summary\":\"" + JsonEscape(safeMsg) + "\"}";
+		ScheduledTaskStatus status = new ScheduledTaskStatus();
+		status.QuerySucceeded = false;
+		status.RawJson = raw;
+		status.Summary = safeMsg;
+		status.ActionKind = "Error";
+		status.Enabled = false;
+		status.MatchedCount = 0;
+		status.DuplicateDetected = false;
+		status.TaskName = string.Empty;
+		status.DailyTime = null;
+		return status;
+	}
+
+	private static ScheduledTaskStatus ParseStatusJson(string rawJson, bool exitSucceeded)
+	{
+		object rootObj;
+		int pos = 0;
+		if (!TryParseJsonValue(rawJson, ref pos, out rootObj))
+			return null;
+
+		Dictionary<string, object> root = rootObj as Dictionary<string, object>;
+		if (root == null)
+			return null;
+
+		bool errorFlag = GetJsonBool(root, "error", false);
+		string summary = GetJsonString(root, "summary");
+		if (string.IsNullOrEmpty(summary))
+			summary = GetJsonString(root, "message");
+
+		string actionKind = GetJsonString(root, "actionKind");
+		if (string.IsNullOrEmpty(actionKind))
+			actionKind = GetJsonString(root, "recommendedAction");
+
+		bool duplicateDetected = GetJsonBool(root, "duplicateDetected", false);
+		bool hasEnabled;
+		bool enabled = GetJsonBool(root, "enabled", false, out hasEnabled);
+		bool hasMatchedCount;
+		int matchedCount = GetJsonInt(root, "matchedCount", 0, out hasMatchedCount);
+
+		string taskName = GetJsonString(root, "taskName");
+		if (string.IsNullOrEmpty(taskName))
+			taskName = GetJsonString(root, "targetTaskName");
+
+		string dailyTime = GetJsonString(root, "dailyTime");
+		if (string.IsNullOrEmpty(dailyTime))
+			dailyTime = GetJsonString(root, "preservedTime");
+
+		List<object> tasksList = GetJsonArray(root, "tasks");
+		if (tasksList == null)
+			tasksList = GetJsonArray(root, "matchedTasks");
+
+		if (tasksList != null)
+		{
+			if (!hasMatchedCount)
+				matchedCount = tasksList.Count;
+
+			if (tasksList.Count > 0)
+			{
+				Dictionary<string, object> firstTask = tasksList[0] as Dictionary<string, object>;
+				if (firstTask != null)
+				{
+					if (string.IsNullOrEmpty(taskName))
+						taskName = GetJsonString(firstTask, "taskName");
+					if (string.IsNullOrEmpty(dailyTime))
+						dailyTime = GetJsonString(firstTask, "dailyTime");
+					if (!hasEnabled)
+						enabled = GetJsonBool(firstTask, "enabled", false);
+				}
+			}
+		}
+
+		ScheduledTaskStatus status = new ScheduledTaskStatus();
+		status.QuerySucceeded = exitSucceeded && !errorFlag;
+		status.RawJson = rawJson;
+		status.Summary = summary ?? string.Empty;
+		status.ActionKind = actionKind ?? string.Empty;
+		status.Enabled = enabled;
+		status.MatchedCount = matchedCount;
+		status.DuplicateDetected = duplicateDetected;
+		status.TaskName = taskName ?? string.Empty;
+		status.DailyTime = dailyTime;
+		return status;
+	}
+
+	private static string ResolvePowerShellPath()
+	{
+		string winDir = Environment.GetEnvironmentVariable("WINDIR");
+		if (string.IsNullOrEmpty(winDir))
+			winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+		if (!string.IsNullOrEmpty(winDir))
+		{
+			string fullPath = Path.Combine(winDir, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+			if (File.Exists(fullPath))
+				return fullPath;
+		}
+		return "powershell.exe";
+	}
+
+	private static bool RunPowerShell(string scriptArgs, int timeoutMs, out int exitCode, out string stdout, out string stderr, out bool timedOut, out string launchError)
+	{
+		exitCode = -1;
+		stdout = string.Empty;
+		stderr = string.Empty;
+		timedOut = false;
+		launchError = null;
+
+		try
+		{
+			ProcessStartInfo psi = new ProcessStartInfo(ResolvePowerShellPath(), scriptArgs);
+			psi.UseShellExecute = false;
+			psi.CreateNoWindow = true;
+			psi.RedirectStandardOutput = true;
+			psi.RedirectStandardError = true;
+			psi.StandardOutputEncoding = Encoding.UTF8;
+			psi.StandardErrorEncoding = Encoding.UTF8;
+
+			StringBuilder outBuilder = new StringBuilder();
+			StringBuilder errBuilder = new StringBuilder();
+			object outLock = new object();
+			object errLock = new object();
+
+			using (Process proc = new Process())
+			{
+				proc.StartInfo = psi;
+				proc.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
+				{
+					if (e.Data != null)
+					{
+						lock (outLock)
+						{
+							if (outBuilder.Length > 0)
+								outBuilder.AppendLine();
+							outBuilder.Append(e.Data);
+						}
+					}
+				};
+				proc.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
+				{
+					if (e.Data != null)
+					{
+						lock (errLock)
+						{
+							if (errBuilder.Length > 0)
+								errBuilder.AppendLine();
+							errBuilder.Append(e.Data);
+						}
+					}
+				};
+
+				if (!proc.Start())
+				{
+					launchError = "Could not launch PowerShell.";
+					return false;
+				}
+
+				proc.BeginOutputReadLine();
+				proc.BeginErrorReadLine();
+
+				if (!proc.WaitForExit(timeoutMs))
+				{
+					timedOut = true;
+					try { proc.Kill(); } catch { }
+					try { proc.WaitForExit(2000); } catch { }
+					lock (outLock) { stdout = outBuilder.ToString(); }
+					lock (errLock) { stderr = errBuilder.ToString(); }
+					return false;
+				}
+
+				// Wait without timeout so async stdout/stderr callbacks flush completely.
+				proc.WaitForExit();
+				exitCode = proc.ExitCode;
+			}
+
+			lock (outLock) { stdout = outBuilder.ToString(); }
+			lock (errLock) { stderr = errBuilder.ToString(); }
+			return true;
+		}
+		catch (Exception ex)
+		{
+			launchError = ex.Message ?? "Unexpected error launching PowerShell.";
+			return false;
+		}
+	}
+
+	private static string GetJsonString(Dictionary<string, object> obj, string key)
+	{
+		object val;
+		if (obj.TryGetValue(key, out val) && val != null)
+			return val as string;
+		return null;
+	}
+
+	private static bool GetJsonBool(Dictionary<string, object> obj, string key, bool defaultValue)
+	{
+		bool found;
+		return GetJsonBool(obj, key, defaultValue, out found);
+	}
+
+	private static bool GetJsonBool(Dictionary<string, object> obj, string key, bool defaultValue, out bool found)
+	{
+		object val;
+		if (obj.TryGetValue(key, out val) && val is bool)
+		{
+			found = true;
+			return (bool)val;
+		}
+		found = false;
+		return defaultValue;
+	}
+
+	private static int GetJsonInt(Dictionary<string, object> obj, string key, int defaultValue, out bool found)
+	{
+		object val;
+		if (obj.TryGetValue(key, out val) && val != null)
+		{
+			if (val is long)
+			{
+				found = true;
+				return (int)(long)val;
+			}
+			if (val is double)
+			{
+				found = true;
+				return (int)(double)val;
+			}
+		}
+		found = false;
+		return defaultValue;
+	}
+
+	private static List<object> GetJsonArray(Dictionary<string, object> obj, string key)
+	{
+		object val;
+		if (obj.TryGetValue(key, out val))
+			return val as List<object>;
+		return null;
+	}
+
+	private static void SkipJsonWhitespace(string json, ref int pos)
+	{
+		while (pos < json.Length && char.IsWhiteSpace(json[pos]))
+			pos++;
+	}
+
+	private static bool TryParseJsonValue(string json, ref int pos, out object result)
+	{
+		result = null;
+		SkipJsonWhitespace(json, ref pos);
+		if (pos >= json.Length)
+			return false;
+
+		char c = json[pos];
+		if (c == '{')
+			return TryParseJsonObject(json, ref pos, out result);
+		if (c == '[')
+			return TryParseJsonArray(json, ref pos, out result);
+		if (c == '"')
+		{
+			string s;
+			if (!TryParseJsonString(json, ref pos, out s))
+				return false;
+			result = s;
+			return true;
+		}
+		if (c == 't' && pos + 4 <= json.Length && string.Compare(json, pos, "true", 0, 4, StringComparison.Ordinal) == 0)
+		{
+			pos += 4;
+			result = true;
+			return true;
+		}
+		if (c == 'f' && pos + 5 <= json.Length && string.Compare(json, pos, "false", 0, 5, StringComparison.Ordinal) == 0)
+		{
+			pos += 5;
+			result = false;
+			return true;
+		}
+		if (c == 'n' && pos + 4 <= json.Length && string.Compare(json, pos, "null", 0, 4, StringComparison.Ordinal) == 0)
+		{
+			pos += 4;
+			result = null;
+			return true;
+		}
+		if (c == '-' || (c >= '0' && c <= '9'))
+			return TryParseJsonNumber(json, ref pos, out result);
+
+		return false;
+	}
+
+	private static bool TryParseJsonObject(string json, ref int pos, out object result)
+	{
+		result = null;
+		if (pos >= json.Length || json[pos] != '{')
+			return false;
+		pos++;
+		Dictionary<string, object> dict = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+		SkipJsonWhitespace(json, ref pos);
+		if (pos < json.Length && json[pos] == '}')
+		{
+			pos++;
+			result = dict;
+			return true;
+		}
+		while (pos < json.Length)
+		{
+			SkipJsonWhitespace(json, ref pos);
+			string key;
+			if (!TryParseJsonString(json, ref pos, out key))
+				return false;
+			SkipJsonWhitespace(json, ref pos);
+			if (pos >= json.Length || json[pos] != ':')
+				return false;
+			pos++;
+			object val;
+			if (!TryParseJsonValue(json, ref pos, out val))
+				return false;
+			dict[key] = val;
+			SkipJsonWhitespace(json, ref pos);
+			if (pos >= json.Length)
+				return false;
+			if (json[pos] == '}')
+			{
+				pos++;
+				result = dict;
+				return true;
+			}
+			if (json[pos] != ',')
+				return false;
+			pos++;
+		}
+		return false;
+	}
+
+	private static bool TryParseJsonArray(string json, ref int pos, out object result)
+	{
+		result = null;
+		if (pos >= json.Length || json[pos] != '[')
+			return false;
+		pos++;
+		List<object> list = new List<object>();
+		SkipJsonWhitespace(json, ref pos);
+		if (pos < json.Length && json[pos] == ']')
+		{
+			pos++;
+			result = list;
+			return true;
+		}
+		while (pos < json.Length)
+		{
+			object item;
+			if (!TryParseJsonValue(json, ref pos, out item))
+				return false;
+			list.Add(item);
+			SkipJsonWhitespace(json, ref pos);
+			if (pos >= json.Length)
+				return false;
+			if (json[pos] == ']')
+			{
+				pos++;
+				result = list;
+				return true;
+			}
+			if (json[pos] != ',')
+				return false;
+			pos++;
+		}
+		return false;
+	}
+
+	private static bool TryParseJsonString(string json, ref int pos, out string result)
+	{
+		result = null;
+		if (pos >= json.Length || json[pos] != '"')
+			return false;
+		pos++;
+		StringBuilder sb = new StringBuilder();
+		while (pos < json.Length)
+		{
+			char c = json[pos++];
+			if (c == '"')
+			{
+				result = sb.ToString();
+				return true;
+			}
+			if (c == '\\')
+			{
+				if (pos >= json.Length)
+					return false;
+				char esc = json[pos++];
+				switch (esc)
+				{
+					case '"': sb.Append('"'); break;
+					case '\\': sb.Append('\\'); break;
+					case '/': sb.Append('/'); break;
+					case 'b': sb.Append('\b'); break;
+					case 'f': sb.Append('\f'); break;
+					case 'n': sb.Append('\n'); break;
+					case 'r': sb.Append('\r'); break;
+					case 't': sb.Append('\t'); break;
+					case 'u':
+						if (pos + 4 > json.Length)
+							return false;
+						string hex = json.Substring(pos, 4);
+						int codePoint;
+						if (!int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out codePoint))
+							return false;
+						sb.Append((char)codePoint);
+						pos += 4;
+						break;
+					default:
+						return false;
+				}
+			}
+			else
+			{
+				sb.Append(c);
+			}
+		}
+		return false;
+	}
+
+	private static bool TryParseJsonNumber(string json, ref int pos, out object result)
+	{
+		result = null;
+		int start = pos;
+		if (pos < json.Length && json[pos] == '-')
+			pos++;
+		bool hasDigits = false;
+		while (pos < json.Length && json[pos] >= '0' && json[pos] <= '9')
+		{
+			hasDigits = true;
+			pos++;
+		}
+		if (!hasDigits)
+			return false;
+		bool isFloat = false;
+		if (pos < json.Length && json[pos] == '.')
+		{
+			isFloat = true;
+			pos++;
+			while (pos < json.Length && json[pos] >= '0' && json[pos] <= '9')
+				pos++;
+		}
+		if (pos < json.Length && (json[pos] == 'e' || json[pos] == 'E'))
+		{
+			isFloat = true;
+			pos++;
+			if (pos < json.Length && (json[pos] == '+' || json[pos] == '-'))
+				pos++;
+			while (pos < json.Length && json[pos] >= '0' && json[pos] <= '9')
+				pos++;
+		}
+		string token = json.Substring(start, pos - start);
+		if (isFloat)
+		{
+			double d;
+			if (!double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out d))
+				return false;
+			result = d;
+			return true;
+		}
+		long l;
+		if (!long.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out l))
+			return false;
+		result = l;
+		return true;
 	}
 
 	private static List<ScheduledTaskRecord> FilterOwnedTasks(IList<ScheduledTaskRecord> existingTasks, string expectedExeName)

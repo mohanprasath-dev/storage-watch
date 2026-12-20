@@ -230,9 +230,22 @@ internal static class BrandAssets
 				g.FillRectangle(b, 22, 2, 8, 8);
 			}
 			IntPtr hIcon = bmp.GetHicon();
-			return (System.Drawing.Icon)System.Drawing.Icon.FromHandle(hIcon).Clone();
+			try
+			{
+				using (System.Drawing.Icon temp = System.Drawing.Icon.FromHandle(hIcon))
+				{
+					return (System.Drawing.Icon)temp.Clone();
+				}
+			}
+			finally
+			{
+				DestroyIcon(hIcon);
+			}
 		}
 	}
+
+	[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+	private static extern bool DestroyIcon(IntPtr hIcon);
 
 	private static string FindIcoPath()
 	{

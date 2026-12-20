@@ -38,8 +38,7 @@ $refs = @(
     ('/reference:' + (Join-Path $wpfDir 'UIAutomationTypes.dll')),
     ('/reference:' + (Join-Path $wpfDir 'WindowsBase.dll')),
     ('/reference:' + (Join-Path $wpfDir 'PresentationCore.dll')),
-    ('/reference:' + (Join-Path $wpfDir 'PresentationFramework.dll')),
-    ('/reference:' + (Join-Path $wpfDir 'WindowsFormsIntegration.dll'))
+    ('/reference:' + (Join-Path $wpfDir 'PresentationFramework.dll'))
 )
 
 $icoPath = Join-Path $PSScriptRoot 'assets\brand\StorageWatch.ico'

@@ -34,7 +34,7 @@ internal sealed class Settings
     private bool _minimizeToTray;
     private bool _startWithWindows;
     private string _selectedDrive = "";
-    private bool _scheduledMonitoringEnabled = true;
+    private bool _scheduledMonitoringEnabled; // Opt-in by default; never assumes a scheduled task exists
     private int _preferredNotificationHour = 10;
     private List<string> _completedTutorials = new List<string>();
 
