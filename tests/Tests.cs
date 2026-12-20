@@ -39,6 +39,7 @@ internal static class Tests
             Check(Policy.Eligible(modules, "Node", new[]{root}), "explicit project root");
             AnalysisTests.Run(root);
             FeatureTests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchFeatureTests-" + Guid.NewGuid().ToString("N")));
+            V3Tests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchV3Tests-" + Guid.NewGuid().ToString("N")));
             using (Scan.output = new StreamWriter(new MemoryStream()))
             {
                 long latest;
