@@ -16,6 +16,7 @@
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"test:e2e": "playwright test",
+		"sync:release": "node scripts/sync-release.mjs",
 		"generate:assets": "node scripts/generate-assets.mjs"
 	},
 	"engines": {
