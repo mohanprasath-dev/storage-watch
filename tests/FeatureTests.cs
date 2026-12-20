@@ -200,6 +200,11 @@ internal static class FeatureTests
 		Check(migrated.Count == 2, "history parses legacy TSV and key=value status lines");
         File.WriteAllText(legacyPath, "2025-06-10 12:15   E: 40.8 GiB free (9.6%) LOW   F: 6,0 GiB free (12.2%) LOW");
         var desktop = History.ParseLegacyStatusLog(legacyPath);
+        var selectedDrives = new List<string>(Policy.SelectDrives(new[]{"A:", "B:", "F:"}, new[]{"a:", @"F:\"}));
+        Check(selectedDrives.Count == 2 && !selectedDrives.Contains("B:"), "scheduled checks respect drive selection");
+        bool unavailable = false;
+        try { Policy.SelectDrives(new[]{"F:"}, new[]{"A:"}); } catch (IOException) { unavailable = true; }
+        Check(unavailable, "missing selected drives never trigger full scans");
         Check(desktop.Count == 2 && desktop[1].FreeBytes == 6L * 1024 * 1024 * 1024 &&
             desktop[0].Drive == "E:", "import rounded multi-drive desktop history");
         var when = new DateTime(2025, 6, 10, 12, 15, 0, DateTimeKind.Local);

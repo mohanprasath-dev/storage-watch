@@ -27,6 +27,34 @@ internal static class Policy
         ".vhdx", ".vdi", ".vmdk", ".sqlite", ".sqlite3", ".db", ".mdf", ".ldf"
     };
 
+    // An explicit list keeps scheduled checks scoped even when virtual drives appear.
+    internal static IEnumerable<string> MonitoredDrives()
+    {
+        string path = Path.Combine(Data, "monitored-drives.txt");
+        string[] lines;
+        try { lines = File.ReadAllLines(path); }
+        catch (FileNotFoundException) { return Drives(); }
+        catch (DirectoryNotFoundException) { return Drives(); }
+        return SelectDrives(Drives(), lines);
+    }
+
+    internal static IEnumerable<string> SelectDrives(IEnumerable<string> available, IEnumerable<string> lines)
+    {
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in lines)
+        {
+            string value = line.Trim().TrimEnd('\\');
+            if (value.Length == 0) continue;
+            if (value.Length != 2 || value[1] != ':' || !char.IsLetter(value[0]))
+                throw new InvalidDataException("Use one drive letter followed by a colon per line in monitored-drives.txt.");
+            allowed.Add(value);
+        }
+        var selected = available.Where(allowed.Contains).ToArray();
+        if (selected.Length == 0)
+            throw new IOException("None of the drives listed in monitored-drives.txt are ready.");
+        return selected;
+    }
+
     internal static IEnumerable<string> Drives()
     {
         foreach (var d in DriveInfo.GetDrives())

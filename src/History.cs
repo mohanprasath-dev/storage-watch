@@ -155,23 +155,9 @@ internal static class History
         List<FreeSample> current = new List<FreeSample>();
         DateTime nowUtc = DateTime.UtcNow;
 
-        DriveInfo[] drives;
-        try
+        foreach (string root in Policy.MonitoredDrives())
         {
-            drives = DriveInfo.GetDrives();
-        }
-        catch (IOException)
-        {
-            return;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return;
-        }
-
-        for (int i = 0; i < drives.Length; i++)
-        {
-            DriveInfo d = drives[i];
+            DriveInfo d = new DriveInfo(root);
             try
             {
                 if (d.DriveType == DriveType.Fixed && d.IsReady)

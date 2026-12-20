@@ -190,7 +190,7 @@ class Scan
             using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (output = new StreamWriter(fs, System.Text.Encoding.UTF8))
             {
-                foreach (string root in Policy.Drives())
+                foreach (string root in Policy.MonitoredDrives())
                 {
                     if (IsExcluded(root, excluded)) continue;
                     if (!new DriveInfo(root).IsReady)

@@ -237,7 +237,7 @@ class Watch : Form
 		lowSpace = false;
 		driveMetrics = new List<DriveMetric>();
 		var lines = new List<string>();
-		foreach (string root in Policy.Drives())
+		foreach (string root in Policy.MonitoredDrives())
 		{
 			DriveInfo d;
 			try

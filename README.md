@@ -47,6 +47,8 @@ Build a portable release package (`dist\StorageWatch-2.0.0-win-x64-portable.zip`
 
 ## Optional Daily Checks
 
+To limit scheduled checks, drive cards and full scans, save one drive letter with a colon per line in `monitored-drives.txt` inside the reports directory. Without this file the app uses all ready fixed drives. Manual folder analysis is independent of this list.
+
 Keep the executable in a stable folder writable only by trusted users, then register a limited-privilege Windows Task Scheduler job under your signed-in account:
 
 ```powershell
