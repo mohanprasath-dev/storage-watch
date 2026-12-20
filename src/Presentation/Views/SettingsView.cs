@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -16,6 +18,7 @@ internal sealed class SettingsView : Grid
 {
 	private const string RepoUrl = "https://github.com/mohanprasath-dev/storage-watch";
 	private const string DefaultSaveHint = "Changes save immediately for appearance; click Save for monitoring & numeric preferences.";
+	private const string DemoSaveHint = "Sample data mode — settings, monitored drives, scheduled tasks, and exports are read-only.";
 
 	private static readonly string[] SectionTitles = new string[]
 	{
@@ -58,6 +61,13 @@ internal sealed class SettingsView : Grid
 	private int _selectedSection;
 	private bool _loading;
 	private bool _themeHooked;
+	private bool _isDemoMode;
+	private bool _notifyHourChangedByUser;
+	private bool _schedulerBusy;
+	private int _scheduleQueryGeneration;
+	private bool _hasQueriedLiveSchedule;
+
+	private bool IsEffectivelyDemo { get { return _isDemoMode || AppExecutionContext.IsSampleMode; } }
 
 	// Shell layout controls
 	private readonly List<Border> _navItems = new List<Border>();
@@ -65,6 +75,8 @@ internal sealed class SettingsView : Grid
 	private readonly List<ContentControl> _navIcons = new List<ContentControl>();
 	private readonly ScrollViewer _contentScroll;
 	private readonly TextBlock _saveStatusText;
+	private readonly Button _saveBtn;
+	private readonly Button _resetBtn;
 
 	// General section controls
 	private ComboBox _defaultPageCombo;
@@ -74,15 +86,21 @@ internal sealed class SettingsView : Grid
 	// Appearance section controls
 	private FrameworkElement _appearanceTarget;
 	private readonly Dictionary<string, Border> _themeCards = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
+	private readonly Dictionary<string, string> _themeCardTitles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, Border> _themeCheckBadges = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
 	private CheckBox _sidebarExpandedToggle;
 	private CheckBox _reducedMotionToggle;
 	private Border _highContrastBadge;
 
 	// Monitoring section controls
+	private FrameworkElement _monitoringTarget;
+	private Border _monitoringDemoNotice;
 	private StackPanel _drivesListHost;
 	private List<CheckBox> _driveCheckboxes = new List<CheckBox>();
 	private List<string> _driveRoots = new List<string>();
+	private Button _saveDrivesBtn;
+	private Button _enableTaskBtn;
+	private Button _disableTaskBtn;
 	private TextBlock _driveStatusText;
 	private TextBlock _scheduleStatusText;
 	private Border _scheduleStateBadge;
@@ -106,9 +124,19 @@ internal sealed class SettingsView : Grid
 	// History section controls
 	private TextBox _snapshotRetentionBox;
 	private TextBox _freeLogDaysBox;
+	private TextBox _reportsDirDisplay;
+	private Button _openReportsBtn;
+	private Button _exportCsvBtn;
+
+	// Cleanup & Safety section controls
+	private Button _openConfigFolderBtn;
+
+	// Help & Onboarding section controls
+	private Button _resetTutorialBtn;
 
 	// About section controls
 	private ContentControl _aboutLogoHost;
+	private Button _copyDiagnosticsBtn;
 
 	// Cached section panels
 	private readonly UIElement[] _sectionPanels = new UIElement[9];
@@ -180,22 +208,22 @@ internal sealed class SettingsView : Grid
 		barBtns.Orientation = Orientation.Horizontal;
 		barBtns.VerticalAlignment = VerticalAlignment.Center;
 
-		Button resetBtn = UiKit.MakeSecondaryButton("Reset unsaved", "rotate-ccw", delegate
+		_resetBtn = UiKit.MakeSecondaryButton("Reset unsaved", "rotate-ccw", delegate
 		{
 			ApplySettingsToControls(_settings);
-			SetSaveStatus("Unsaved changes reverted.", "TextMutedBrush");
+			SetSaveStatus(IsEffectivelyDemo ? DemoSaveHint : "Unsaved changes reverted.", "TextMutedBrush");
 		});
-		resetBtn.Height = 36;
-		resetBtn.Margin = new Thickness(0, 0, 8, 0);
-		barBtns.Children.Add(resetBtn);
+		_resetBtn.Height = 36;
+		_resetBtn.Margin = new Thickness(0, 0, 8, 0);
+		barBtns.Children.Add(_resetBtn);
 
-		Button saveBtn = UiKit.MakePrimaryButton("Save", "check", delegate
+		_saveBtn = UiKit.MakePrimaryButton("Save", "check", delegate
 		{
 			SaveChanges();
 		});
-		saveBtn.Height = 36;
-		saveBtn.Padding = new Thickness(18, 0, 18, 0);
-		barBtns.Children.Add(saveBtn);
+		_saveBtn.Height = 36;
+		_saveBtn.Padding = new Thickness(18, 0, 18, 0);
+		barBtns.Children.Add(_saveBtn);
 
 		SetColumn(barBtns, 1);
 		sg.Children.Add(barBtns);
@@ -208,9 +236,66 @@ internal sealed class SettingsView : Grid
 		LoadSettings(_settings);
 		SelectSection(0);
 
-		Loaded += delegate { HookTheme(); };
+		Loaded += delegate
+		{
+			HookTheme();
+			ApplyDemoModeState();
+			if (!IsEffectivelyDemo && !_hasQueriedLiveSchedule)
+				RefreshLiveSchedulerStatusAsync();
+		};
 		Unloaded += delegate { UnhookTheme(); };
 		HookTheme();
+	}
+
+	internal void SetDemoMode(bool isDemo)
+	{
+		_isDemoMode = isDemo;
+		ApplyDemoModeState();
+		RefreshDrivesList();
+		_sectionPanels[6] = BuildCleanupSafetySection();
+		if (_selectedSection == 6)
+			_contentScroll.Content = _sectionPanels[6];
+		UpdateReportsDirDisplay();
+		if (IsEffectivelyDemo)
+		{
+			_scheduleQueryGeneration++;
+			SetScheduleBadge("Read-only", "SurfaceSecondaryBrush", "TextMutedBrush");
+			if (_scheduleStatusText != null)
+			{
+				_scheduleStatusText.Text = "Sample data mode: live Task Scheduler status is hidden and task changes are disabled.";
+				_scheduleStatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+			}
+			SetSaveStatus(DemoSaveHint, "WarningFgBrush");
+		}
+		else
+		{
+			SetSaveStatus(DefaultSaveHint, "TextSecondaryBrush");
+			RefreshLiveSchedulerStatusAsync();
+		}
+	}
+
+	private void ApplyDemoModeState()
+	{
+		bool allowWrite = !IsEffectivelyDemo;
+		if (_saveBtn != null) _saveBtn.IsEnabled = allowWrite;
+		if (_resetBtn != null) _resetBtn.IsEnabled = allowWrite;
+		if (_saveDrivesBtn != null) _saveDrivesBtn.IsEnabled = allowWrite;
+		if (_enableTaskBtn != null) _enableTaskBtn.IsEnabled = allowWrite && !_schedulerBusy;
+		if (_disableTaskBtn != null) _disableTaskBtn.IsEnabled = allowWrite && !_schedulerBusy;
+		if (_openReportsBtn != null) _openReportsBtn.IsEnabled = allowWrite;
+		if (_exportCsvBtn != null) _exportCsvBtn.IsEnabled = allowWrite;
+		if (_openConfigFolderBtn != null) _openConfigFolderBtn.IsEnabled = allowWrite;
+		if (_resetTutorialBtn != null) _resetTutorialBtn.IsEnabled = allowWrite;
+		if (_copyDiagnosticsBtn != null) _copyDiagnosticsBtn.IsEnabled = allowWrite;
+		if (_monitoringDemoNotice != null)
+			_monitoringDemoNotice.Visibility = allowWrite ? Visibility.Collapsed : Visibility.Visible;
+	}
+
+	private void UpdateReportsDirDisplay()
+	{
+		if (_reportsDirDisplay == null)
+			return;
+		_reportsDirDisplay.Text = IsEffectivelyDemo ? "Sample data mode (no real report folder accessed)" : Policy.Data;
 	}
 
 	private void HookTheme()
@@ -246,12 +331,16 @@ internal sealed class SettingsView : Grid
 	internal void LoadSettings(Settings settings)
 	{
 		_settings = settings ?? new Settings();
+		ApplyDemoModeState();
 		RefreshDrivesList();
 		ApplySettingsToControls(_settings);
+		UpdateReportsDirDisplay();
 		_sectionPanels[6] = BuildCleanupSafetySection();
 		if (_selectedSection == 6)
 			_contentScroll.Content = _sectionPanels[6];
-		SetSaveStatus(DefaultSaveHint, "TextSecondaryBrush");
+		SetSaveStatus(IsEffectivelyDemo ? DemoSaveHint : DefaultSaveHint, IsEffectivelyDemo ? "WarningFgBrush" : "TextSecondaryBrush");
+		if (!IsEffectivelyDemo)
+			RefreshLiveSchedulerStatusAsync();
 	}
 
 	internal void SelectSection(int index)
@@ -264,14 +353,23 @@ internal sealed class SettingsView : Grid
 			_contentScroll.Content = _sectionPanels[clamped];
 			_contentScroll.ScrollToTop();
 		}
+		if (clamped == 2 && !IsEffectivelyDemo)
+			RefreshLiveSchedulerStatusAsync();
 	}
 
 	internal FrameworkElement GetSpotlightTarget(string key)
 	{
 		if (string.Equals(key, "settings.appearance", StringComparison.OrdinalIgnoreCase))
 		{
-			SelectSection(1);
+			if (_selectedSection != 1)
+				SelectSection(1);
 			return _appearanceTarget;
+		}
+		if (string.Equals(key, "settings.monitoring", StringComparison.OrdinalIgnoreCase))
+		{
+			if (_selectedSection != 2)
+				SelectSection(2);
+			return _monitoringTarget;
 		}
 		return null;
 	}
@@ -361,6 +459,7 @@ internal sealed class SettingsView : Grid
 
 			_navLabels[i].SetResourceReference(TextBlock.ForegroundProperty, fgKey);
 			_navIcons[i].Content = IconLibrary.CreateIconElement(SectionIcons[i], 15, fgKey, 1.8);
+			AutomationProperties.SetName(_navItems[i], SectionTitles[i] + " settings" + (active ? " (selected)" : string.Empty));
 		}
 	}
 
@@ -491,8 +590,20 @@ internal sealed class SettingsView : Grid
 		{
 			if (_loading) return;
 			bool rm = (_reducedMotionToggle.IsChecked == true);
-			_settings.ReducedMotion = rm;
 			DesignTokens.ReducedMotion = rm;
+			if (IsEffectivelyDemo)
+			{
+				RaiseToast(rm ? "Reduced motion preview enabled (not saved in sample mode)." : "Standard transitions preview enabled (not saved in sample mode).", "info");
+				return;
+			}
+			string blockReason;
+			if (!AppExecutionContext.GuardProductionOperation("save reduced motion preference", out blockReason))
+			{
+				RaiseToast(blockReason, "warning");
+				return;
+			}
+			_settings.ReducedMotion = rm;
+			try { _settings.Save(); } catch { }
 			RaiseToast(rm ? "Reduced motion enabled." : "Standard transitions enabled.", "info");
 		};
 
@@ -615,6 +726,7 @@ internal sealed class SettingsView : Grid
 		};
 
 		_themeCards[mode] = card;
+		_themeCardTitles[mode] = title;
 		_themeCheckBadges[mode] = checkBadge;
 		return card;
 	}
@@ -699,6 +811,9 @@ internal sealed class SettingsView : Grid
 			Border badge;
 			if (_themeCheckBadges.TryGetValue(kv.Key, out badge))
 				badge.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+			string cardTitle;
+			if (_themeCardTitles.TryGetValue(kv.Key, out cardTitle))
+				AutomationProperties.SetName(kv.Value, cardTitle + " theme" + (active ? " (selected)" : string.Empty));
 		}
 	}
 
@@ -719,6 +834,31 @@ internal sealed class SettingsView : Grid
 	{
 		StackPanel sp = new StackPanel();
 
+		// Read-only notice displayed when exploring sample data mode
+		_monitoringDemoNotice = new Border();
+		_monitoringDemoNotice.CornerRadius = DesignTokens.RadiusInput;
+		_monitoringDemoNotice.BorderThickness = new Thickness(1);
+		_monitoringDemoNotice.Padding = new Thickness(14, 10, 14, 10);
+		_monitoringDemoNotice.Margin = new Thickness(0, 0, 0, 16);
+		_monitoringDemoNotice.SetResourceReference(Border.BackgroundProperty, "WarningBgBrush");
+		_monitoringDemoNotice.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+		_monitoringDemoNotice.Visibility = IsEffectivelyDemo ? Visibility.Visible : Visibility.Collapsed;
+
+		StackPanel noticeRow = new StackPanel();
+		noticeRow.Orientation = Orientation.Horizontal;
+		FrameworkElement noticeIcon = IconLibrary.CreateIconElement("eye", 15, "WarningFgBrush", 1.8);
+		noticeIcon.VerticalAlignment = VerticalAlignment.Center;
+		noticeIcon.Margin = new Thickness(0, 0, 8, 0);
+		noticeRow.Children.Add(noticeIcon);
+		TextBlock noticeTxt = UiKit.MakeText(
+			"Sample data mode is read-only. Saving monitored drives or changing Windows Task Scheduler is disabled.",
+			12.5, FontWeights.Medium, "WarningFgBrush", false);
+		noticeTxt.TextWrapping = TextWrapping.Wrap;
+		noticeTxt.VerticalAlignment = VerticalAlignment.Center;
+		noticeRow.Children.Add(noticeTxt);
+		_monitoringDemoNotice.Child = noticeRow;
+		sp.Children.Add(_monitoringDemoNotice);
+
 		// Monitored drives card
 		StackPanel drivesWrap = new StackPanel();
 		_drivesListHost = new StackPanel();
@@ -728,12 +868,12 @@ internal sealed class SettingsView : Grid
 		drivesFooter.Orientation = Orientation.Horizontal;
 		drivesFooter.Margin = new Thickness(0, 12, 0, 0);
 
-		Button saveDrivesBtn = UiKit.MakeSecondaryButton("Save monitored drives", "hard-drive", delegate
+		_saveDrivesBtn = UiKit.MakeSecondaryButton("Save monitored drives", "hard-drive", delegate
 		{
 			SaveSelectedDrives(true);
 		});
-		saveDrivesBtn.Height = 34;
-		drivesFooter.Children.Add(saveDrivesBtn);
+		_saveDrivesBtn.Height = 34;
+		drivesFooter.Children.Add(_saveDrivesBtn);
 
 		_driveStatusText = UiKit.MakeText(string.Empty, 12, FontWeights.Normal, "TextMutedBrush", false);
 		_driveStatusText.VerticalAlignment = VerticalAlignment.Center;
@@ -744,57 +884,64 @@ internal sealed class SettingsView : Grid
 
 		Border drivesCard = UiKit.MakeSettingsSection(
 			"Monitored drives",
-			"Selected drives are tracked in monitored-drives.txt for scheduled checks and alerts.",
+			"Selected drives are checked during scheduled runs and low-space alerts.",
 			drivesWrap);
 		drivesCard.Margin = new Thickness(0, 0, 0, 16);
 		sp.Children.Add(drivesCard);
 
 		// Scheduled daily check controls
 		_notifyHourCombo = MakeHourCombo("Preferred notification hour");
+		_notifyHourCombo.SelectionChanged += delegate
+		{
+			if (!_loading)
+				_notifyHourChangedByUser = true;
+		};
 		_scanIntervalBox = MakeNumericBox(82, "Scan interval days (1 to 90)");
 
-		_scheduleStateBadge = UiKit.MakeStatusBadge("Enabled", "success");
+		_scheduleStateBadge = UiKit.MakeStatusBadge("Checking...", "neutral");
 
 		StackPanel taskBtns = new StackPanel();
 		taskBtns.Orientation = Orientation.Horizontal;
 		taskBtns.Children.Add(_scheduleStateBadge);
 
-		Button enableTaskBtn = UiKit.MakeSecondaryButton("Enable task", "check", delegate
+		_enableTaskBtn = UiKit.MakeSecondaryButton("Enable task", "check", delegate
 		{
 			ConfigureScheduledTask(true);
 		});
-		enableTaskBtn.Height = 32;
-		enableTaskBtn.Margin = new Thickness(10, 0, 6, 0);
-		taskBtns.Children.Add(enableTaskBtn);
+		_enableTaskBtn.Height = 32;
+		_enableTaskBtn.Margin = new Thickness(10, 0, 6, 0);
+		taskBtns.Children.Add(_enableTaskBtn);
 
-		Button disableTaskBtn = UiKit.MakeGhostButton("Disable task", "x", delegate
+		_disableTaskBtn = UiKit.MakeGhostButton("Disable task", "x", delegate
 		{
 			ConfigureScheduledTask(false);
 		});
-		disableTaskBtn.Height = 32;
-		taskBtns.Children.Add(disableTaskBtn);
+		_disableTaskBtn.Height = 32;
+		taskBtns.Children.Add(_disableTaskBtn);
 
 		_scheduleStatusText = UiKit.MakeText(
-			"Uses a per-user Windows Task Scheduler job running silently with /check once per day.",
+			"Checking Windows Task Scheduler status...",
 			12, FontWeights.Normal, "TextMutedBrush", false);
 		_scheduleStatusText.TextWrapping = TextWrapping.Wrap;
 
-		sp.Children.Add(UiKit.MakeSettingsSection(
+		Border scheduleCard = UiKit.MakeSettingsSection(
 			"Scheduled monitoring",
-			"Automatic background free-space logging and periodic snapshots.",
+			"Optional per-user background free-space logging and periodic snapshots.",
 			UiKit.MakeSettingRow(
 				"Daily scheduled check",
-				"Register or remove the Storage Watch Task Scheduler entry.",
+				"Enable or pause the per-user Windows Task Scheduler job — no admin rights needed.",
 				taskBtns),
 			_scheduleStatusText,
 			UiKit.MakeSettingRow(
 				"Preferred notification hour (0–23)",
-				"Local hour passed when enabling the daily check (default 10:00).",
+				"Leave unchanged to preserve an existing custom trigger time (for example 09:30).",
 				_notifyHourCombo),
 			UiKit.MakeSettingRow(
 				"Scan interval (days)",
 				"Full snapshot cadence between 1 and 90 days (default 7).",
-				_scanIntervalBox)));
+				_scanIntervalBox));
+		_monitoringTarget = scheduleCard;
+		sp.Children.Add(scheduleCard);
 
 		return sp;
 	}
@@ -809,8 +956,14 @@ internal sealed class SettingsView : Grid
 		_driveRoots.Clear();
 
 		List<DriveMetric> drives = new List<DriveMetric>();
-		try { drives = AppServices.MeasureDrives(_settings, true); }
-		catch { drives = new List<DriveMetric>(); }
+		try
+		{
+			drives = IsEffectivelyDemo ? DemoDataProvider.Create().Drives : AppServices.MeasureDrives(_settings, true);
+		}
+		catch
+		{
+			drives = new List<DriveMetric>();
+		}
 
 		if (drives.Count == 0)
 		{
@@ -832,7 +985,7 @@ internal sealed class SettingsView : Grid
 			if (cbStyle != null)
 				cb.Style = cbStyle;
 			cb.IsChecked = dm.Ready && dm.IsMonitored;
-			cb.IsEnabled = dm.Ready;
+			cb.IsEnabled = dm.Ready && !IsEffectivelyDemo;
 			cb.VerticalAlignment = VerticalAlignment.Center;
 			cb.Margin = new Thickness(0, 0, 10, 0);
 			AutomationProperties.SetName(cb, "Monitor drive " + dm.Root);
@@ -868,6 +1021,30 @@ internal sealed class SettingsView : Grid
 
 	private bool SaveSelectedDrives(bool showToast)
 	{
+		if (IsEffectivelyDemo)
+		{
+			if (_driveStatusText != null)
+			{
+				_driveStatusText.Text = "Read-only in sample data mode.";
+				_driveStatusText.SetResourceReference(TextBlock.ForegroundProperty, "WarningFgBrush");
+			}
+			if (showToast)
+				RaiseToast(DemoSaveHint, "warning");
+			return false;
+		}
+		string blockReason;
+		if (!AppExecutionContext.GuardProductionOperation("save monitored drives", out blockReason))
+		{
+			if (_driveStatusText != null)
+			{
+				_driveStatusText.Text = blockReason;
+				_driveStatusText.SetResourceReference(TextBlock.ForegroundProperty, "WarningFgBrush");
+			}
+			if (showToast)
+				RaiseToast(blockReason, "warning");
+			return false;
+		}
+
 		List<string> selected = new List<string>();
 		for (int i = 0; i < _driveCheckboxes.Count && i < _driveRoots.Count; i++)
 		{
@@ -900,37 +1077,219 @@ internal sealed class SettingsView : Grid
 		}
 	}
 
-	private void ConfigureScheduledTask(bool enable)
+	private sealed class LiveScheduleViewState
 	{
-		int hour = _notifyHourCombo.SelectedIndex >= 0 ? _notifyHourCombo.SelectedIndex : 10;
-		string message;
-		bool ok = AppServices.TryConfigureScheduledTask(enable, hour, out message);
-		_scheduleStatusText.Text = message ?? (ok ? "Updated." : "Failed to update task.");
-		_scheduleStatusText.SetResourceReference(TextBlock.ForegroundProperty, ok ? "SuccessFgBrush" : "WarningFgBrush");
-		if (ok)
+		internal string BadgeText;
+		internal string BgKey;
+		internal string FgKey;
+		internal string DetailText;
+		internal bool IsEnabled;
+		internal int? ParsedHour;
+	}
+
+	private void RefreshLiveSchedulerStatusAsync()
+	{
+		if (IsEffectivelyDemo)
+			return;
+		_hasQueriedLiveSchedule = true;
+		int gen = ++_scheduleQueryGeneration;
+
+		if (!_schedulerBusy)
 		{
-			_settings.ScheduledMonitoringEnabled = enable;
-			_settings.PreferredNotificationHour = hour;
-			UpdateScheduleBadge(enable);
-			RaiseToast(message, "success");
+			SetScheduleBadge("Checking...", "SurfaceSecondaryBrush", "TextMutedBrush");
+			if (_scheduleStatusText != null)
+			{
+				_scheduleStatusText.Text = "Querying Windows Task Scheduler...";
+				_scheduleStatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+			}
+		}
+
+		Task.Run(delegate
+		{
+			ScheduledTaskStatus liveStatus = SchedulerService.GetLiveStatus();
+			LiveScheduleViewState parsed = MapLiveScheduleStatus(liveStatus);
+			Dispatcher.BeginInvoke(new Action(delegate
+			{
+				if (gen != _scheduleQueryGeneration || IsEffectivelyDemo)
+					return;
+				SetScheduleBadge(parsed.BadgeText, parsed.BgKey, parsed.FgKey);
+				if (_scheduleStatusText != null)
+				{
+					_scheduleStatusText.Text = parsed.DetailText;
+					_scheduleStatusText.SetResourceReference(TextBlock.ForegroundProperty, parsed.FgKey == "TextSecondaryBrush" ? "TextMutedBrush" : parsed.FgKey);
+				}
+				if (parsed.ParsedHour.HasValue && !_notifyHourChangedByUser && _notifyHourCombo != null)
+				{
+					bool prev = _loading;
+					_loading = true;
+					try { _notifyHourCombo.SelectedIndex = ClampHour(parsed.ParsedHour.Value); }
+					finally { _loading = prev; }
+				}
+			}));
+		});
+	}
+
+	private static LiveScheduleViewState MapLiveScheduleStatus(ScheduledTaskStatus status)
+	{
+		LiveScheduleViewState state = new LiveScheduleViewState();
+		state.BadgeText = "Unavailable";
+		state.BgKey = "WarningBgBrush";
+		state.FgKey = "WarningFgBrush";
+		state.DetailText = "Could not determine scheduled task status.";
+
+		if (status == null)
+			return state;
+
+		if (!string.IsNullOrEmpty(status.DailyTime))
+		{
+			Match tm = Regex.Match(status.DailyTime, @"^(\d{1,2}):(\d{2})");
+			if (tm.Success)
+			{
+				int h;
+				if (int.TryParse(tm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out h) && h >= 0 && h <= 23)
+					state.ParsedHour = h;
+			}
+		}
+
+		if (status.DuplicateDetected || string.Equals(status.ActionKind, "ReportDuplicate", StringComparison.OrdinalIgnoreCase))
+		{
+			state.BadgeText = "Duplicate detected";
+			state.BgKey = "WarningBgBrush";
+			state.FgKey = "WarningFgBrush";
+			state.DetailText = string.IsNullOrEmpty(status.Summary)
+				? "Multiple compatible Storage Watch scheduled tasks were found. Review them in Windows Task Scheduler."
+				: status.Summary;
+			return state;
+		}
+
+		if (!status.QuerySucceeded || string.Equals(status.ActionKind, "Error", StringComparison.OrdinalIgnoreCase) || string.Equals(status.ActionKind, "NoneFound", StringComparison.OrdinalIgnoreCase))
+		{
+			state.BadgeText = "Unavailable";
+			state.BgKey = "WarningBgBrush";
+			state.FgKey = "WarningFgBrush";
+			state.DetailText = string.IsNullOrEmpty(status.Summary)
+				? "Scheduled task status is unavailable."
+				: status.Summary;
+			return state;
+		}
+
+		if (status.MatchedCount == 0)
+		{
+			state.BadgeText = "Not configured";
+			state.BgKey = "SurfaceSecondaryBrush";
+			state.FgKey = "TextSecondaryBrush";
+			state.DetailText = string.IsNullOrEmpty(status.Summary)
+				? "No daily scheduled check is configured yet. Click Enable task to register a per-user job."
+				: status.Summary;
+			return state;
+		}
+
+		state.IsEnabled = status.Enabled;
+		if (status.Enabled)
+		{
+			state.BadgeText = "Enabled";
+			state.BgKey = "SuccessBgBrush";
+			state.FgKey = "SuccessFgBrush";
 		}
 		else
 		{
-			RaiseToast(message, "warning");
+			state.BadgeText = "Disabled";
+			state.BgKey = "SurfaceSecondaryBrush";
+			state.FgKey = "TextSecondaryBrush";
 		}
+
+		string detail = string.Empty;
+		if (!string.IsNullOrEmpty(status.TaskName))
+			detail = "Task: " + status.TaskName;
+		if (!string.IsNullOrEmpty(status.DailyTime))
+			detail = (detail.Length > 0 ? detail + " · " : string.Empty) + "Daily at " + status.DailyTime;
+		if (!string.IsNullOrEmpty(status.Summary))
+			detail = detail.Length > 0 ? detail + " — " + status.Summary : status.Summary;
+		state.DetailText = detail.Length > 0 ? detail : (status.Enabled ? "Daily scheduled check is enabled." : "Daily scheduled check is disabled.");
+		return state;
 	}
 
-	private void UpdateScheduleBadge(bool enabled)
+	private void ConfigureScheduledTask(bool enable)
+	{
+		if (IsEffectivelyDemo)
+		{
+			RaiseToast(DemoSaveHint, "warning");
+			return;
+		}
+		string blockReason;
+		if (!AppExecutionContext.GuardProductionOperation(enable ? "enable scheduled task" : "disable scheduled task", out blockReason))
+		{
+			RaiseToast(blockReason, "warning");
+			return;
+		}
+		if (_schedulerBusy)
+			return;
+
+		int selectedHour = _notifyHourCombo.SelectedIndex >= 0 ? _notifyHourCombo.SelectedIndex : 10;
+		// Preserve custom trigger times (e.g. 09:30) unless the user explicitly changed the hour selector.
+		int? hourArg = (enable && _notifyHourChangedByUser) ? (int?)selectedHour : null;
+
+		_schedulerBusy = true;
+		_scheduleQueryGeneration++;
+		if (_enableTaskBtn != null) _enableTaskBtn.IsEnabled = false;
+		if (_disableTaskBtn != null) _disableTaskBtn.IsEnabled = false;
+		SetScheduleBadge("Updating...", "SurfaceSecondaryBrush", "TextMutedBrush");
+		if (_scheduleStatusText != null)
+		{
+			_scheduleStatusText.Text = enable ? "Updating scheduled task..." : "Disabling scheduled task...";
+			_scheduleStatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+		}
+
+		int runGen = AppExecutionContext.Generation;
+		Task.Run(delegate
+		{
+			string message;
+			bool ok = SchedulerService.Apply(enable, hourArg, out message);
+			Dispatcher.BeginInvoke(new Action(delegate
+			{
+				_schedulerBusy = false;
+				if (runGen != AppExecutionContext.Generation || IsEffectivelyDemo)
+				{
+					ApplyDemoModeState();
+					return;
+				}
+				ApplyDemoModeState();
+				string displayMsg = message ?? (ok ? "Updated." : "Failed to update task.");
+				if (_scheduleStatusText != null)
+				{
+					_scheduleStatusText.Text = displayMsg;
+					_scheduleStatusText.SetResourceReference(TextBlock.ForegroundProperty, ok ? "SuccessFgBrush" : "WarningFgBrush");
+				}
+				if (ok)
+				{
+					_settings.ScheduledMonitoringEnabled = enable;
+					if (enable && _notifyHourChangedByUser)
+					{
+						_settings.PreferredNotificationHour = selectedHour;
+						_notifyHourChangedByUser = false;
+					}
+					RaiseToast(displayMsg, "success");
+				}
+				else
+				{
+					RaiseToast(displayMsg, "warning");
+				}
+				RefreshLiveSchedulerStatusAsync();
+			}));
+		});
+	}
+
+	private void SetScheduleBadge(string text, string bgKey, string fgKey)
 	{
 		if (_scheduleStateBadge == null)
 			return;
 		TextBlock tb = _scheduleStateBadge.Child as TextBlock;
 		if (tb != null)
 		{
-			tb.Text = enabled ? "Enabled" : "Paused";
-			tb.SetResourceReference(TextBlock.ForegroundProperty, enabled ? "SuccessFgBrush" : "TextSecondaryBrush");
+			tb.Text = text ?? string.Empty;
+			tb.SetResourceReference(TextBlock.ForegroundProperty, fgKey);
 		}
-		_scheduleStateBadge.SetResourceReference(Border.BackgroundProperty, enabled ? "SuccessBgBrush" : "SurfaceSecondaryBrush");
+		_scheduleStateBadge.SetResourceReference(Border.BackgroundProperty, bgKey);
 	}
 
 	private UIElement BuildNotificationsSection()
@@ -1102,39 +1461,50 @@ internal sealed class SettingsView : Grid
 		_snapshotRetentionBox = MakeNumericBox(82, "Snapshot retention count (2 to 100)");
 		_freeLogDaysBox = MakeNumericBox(82, "Free-space log retention days (7 to 1825)");
 
-		TextBox dirDisplay = new TextBox();
+		_reportsDirDisplay = new TextBox();
 		Style tbStyle = UiKit.FindStyle("SwTextBox");
 		if (tbStyle != null)
-			dirDisplay.Style = tbStyle;
-		dirDisplay.Text = Policy.Data;
-		dirDisplay.IsReadOnly = true;
-		dirDisplay.FontFamily = BrandFonts.Mono;
-		dirDisplay.FontSize = 12;
-		dirDisplay.Height = 36;
-		dirDisplay.Margin = new Thickness(0, 6, 0, 10);
-		AutomationProperties.SetName(dirDisplay, "Reports folder path");
+			_reportsDirDisplay.Style = tbStyle;
+		_reportsDirDisplay.Text = IsEffectivelyDemo ? "Sample data mode (no real report folder accessed)" : Policy.Data;
+		_reportsDirDisplay.IsReadOnly = true;
+		_reportsDirDisplay.FontFamily = BrandFonts.Mono;
+		_reportsDirDisplay.FontSize = 12;
+		_reportsDirDisplay.Height = 36;
+		_reportsDirDisplay.Margin = new Thickness(0, 6, 0, 10);
+		AutomationProperties.SetName(_reportsDirDisplay, "Reports folder path");
 
 		StackPanel actionRow = new StackPanel();
 		actionRow.Orientation = Orientation.Horizontal;
 
-		Button openBtn = UiKit.MakeSecondaryButton("Open reports folder", "folder-open", delegate
+		_openReportsBtn = UiKit.MakeSecondaryButton("Open reports folder", "folder-open", delegate
 		{
+			if (IsEffectivelyDemo)
+			{
+				RaiseToast(DemoSaveHint, "warning");
+				return;
+			}
+			string blockReason;
+			if (!AppExecutionContext.GuardProductionOperation("open reports folder", out blockReason))
+			{
+				RaiseToast(blockReason, "warning");
+				return;
+			}
 			AppServices.OpenDataFolder();
 		});
-		openBtn.Height = 34;
-		openBtn.Margin = new Thickness(0, 0, 10, 0);
-		actionRow.Children.Add(openBtn);
+		_openReportsBtn.Height = 34;
+		_openReportsBtn.Margin = new Thickness(0, 0, 10, 0);
+		actionRow.Children.Add(_openReportsBtn);
 
-		Button exportBtn = UiKit.MakeSecondaryButton("Export history CSV", "download", delegate
+		_exportCsvBtn = UiKit.MakeSecondaryButton("Export history CSV", "download", delegate
 		{
 			ExportHistoryCsv();
 		});
-		exportBtn.Height = 34;
-		actionRow.Children.Add(exportBtn);
+		_exportCsvBtn.Height = 34;
+		actionRow.Children.Add(_exportCsvBtn);
 
 		StackPanel dataWrap = new StackPanel();
 		dataWrap.Children.Add(UiKit.MakeText("Report directory", 13.5, FontWeights.Medium, "TextPrimaryBrush", false));
-		dataWrap.Children.Add(dirDisplay);
+		dataWrap.Children.Add(_reportsDirDisplay);
 		dataWrap.Children.Add(actionRow);
 
 		sp.Children.Add(UiKit.MakeSettingsSection(
@@ -1155,6 +1525,17 @@ internal sealed class SettingsView : Grid
 
 	private void ExportHistoryCsv()
 	{
+		if (IsEffectivelyDemo)
+		{
+			RaiseToast(DemoSaveHint, "warning");
+			return;
+		}
+		string blockReason;
+		if (!AppExecutionContext.GuardProductionOperation("export history CSV", out blockReason))
+		{
+			RaiseToast(blockReason, "warning");
+			return;
+		}
 		try
 		{
 			List<History.FreeSample> samples = History.LoadFreeSamples();
@@ -1206,13 +1587,16 @@ internal sealed class SettingsView : Grid
 		lockRow.Children.Add(UiKit.MakeText("Always required — cannot be disabled", 11.5, FontWeights.SemiBold, "SuccessFgBrush", false));
 		lockBadge.Child = lockRow;
 
-		// Read-only cleanup-roots.txt display
-		string[] roots = AppServices.ReadCleanupRoots();
+		// Read-only allowed project folders display (never touches real disk in sample mode)
+		string[] roots = IsEffectivelyDemo ? new string[0] : AppServices.ReadCleanupRoots();
 		StackPanel rootsStack = new StackPanel();
-		rootsStack.Children.Add(UiKit.MakeText("Allowed cleanup roots (read-only)", 13.5, FontWeights.Medium, "TextPrimaryBrush", false));
-		TextBlock rootsFile = UiKit.MakeText(Policy.Roots, 11.5, FontWeights.Normal, "TextMutedBrush", true);
-		rootsFile.Margin = new Thickness(0, 2, 0, 8);
-		rootsStack.Children.Add(rootsFile);
+		rootsStack.Children.Add(UiKit.MakeText("Allowed project folders (read-only)", 13.5, FontWeights.Medium, "TextPrimaryBrush", false));
+		TextBlock rootsNote = UiKit.MakeText(
+			"Manage these safely in Review cleanup → Allowed project folders.",
+			12, FontWeights.Normal, "TextMutedBrush", false);
+		rootsNote.TextWrapping = TextWrapping.Wrap;
+		rootsNote.Margin = new Thickness(0, 2, 0, 8);
+		rootsStack.Children.Add(rootsNote);
 
 		TextBox rootsDisplay = new TextBox();
 		Style tbStyle = UiKit.FindStyle("SwTextBox");
@@ -1226,19 +1610,51 @@ internal sealed class SettingsView : Grid
 		rootsDisplay.FontSize = 12;
 		rootsDisplay.Height = 96;
 		rootsDisplay.Padding = new Thickness(12, 8, 12, 8);
-		rootsDisplay.Text = roots.Length > 0
-			? string.Join(Environment.NewLine, roots)
-			: "No cleanup roots configured. Cleanup stays disabled until you explicitly add allowed local project folders to cleanup-roots.txt.";
+		AutomationProperties.SetName(rootsDisplay, "Allowed project folders (read-only)");
+		if (IsEffectivelyDemo)
+		{
+			rootsDisplay.Text = "Sample data mode: real allowed project folders are hidden.";
+		}
+		else
+		{
+			rootsDisplay.Text = roots.Length > 0
+				? string.Join(Environment.NewLine, roots)
+				: "No allowed project folders configured yet. Go to Review cleanup → Allowed project folders to approve local project folders for safe Recycle Bin review.";
+		}
 		rootsStack.Children.Add(rootsDisplay);
 
-		Button openConfigBtn = UiKit.MakeSecondaryButton("Open config folder", "folder-open", delegate
+		StackPanel rootsBtns = new StackPanel();
+		rootsBtns.Orientation = Orientation.Horizontal;
+		rootsBtns.Margin = new Thickness(0, 10, 0, 0);
+
+		Button manageBtn = UiKit.MakeSecondaryButton("Manage in Review cleanup", "sparkles", delegate
 		{
+			Action<string> nav = NavigateRequested;
+			if (nav != null)
+				nav("Cleanup");
+		});
+		manageBtn.Height = 34;
+		manageBtn.Margin = new Thickness(0, 0, 10, 0);
+		rootsBtns.Children.Add(manageBtn);
+
+		_openConfigFolderBtn = UiKit.MakeGhostButton("Open data folder", "folder-open", delegate
+		{
+			if (IsEffectivelyDemo)
+			{
+				RaiseToast(DemoSaveHint, "warning");
+				return;
+			}
+			string blockReason;
+			if (!AppExecutionContext.GuardProductionOperation("open data folder", out blockReason))
+			{
+				RaiseToast(blockReason, "warning");
+				return;
+			}
 			AppServices.OpenDataFolder();
 		});
-		openConfigBtn.Height = 34;
-		openConfigBtn.HorizontalAlignment = HorizontalAlignment.Left;
-		openConfigBtn.Margin = new Thickness(0, 10, 0, 0);
-		rootsStack.Children.Add(openConfigBtn);
+		_openConfigFolderBtn.Height = 34;
+		rootsBtns.Children.Add(_openConfigFolderBtn);
+		rootsStack.Children.Add(rootsBtns);
 
 		TextBlock protectedText = UiKit.MakeText(
 			"Windows system folders, Program Files, ProgramData, AppData, user profile roots, Git repositories (.git), virtual disk images (.vhdx, .vdi, .vmdk), and database files (.sqlite, .sqlite3, .db, .mdf, .ldf) are permanently protected from cleanup.",
@@ -1266,6 +1682,27 @@ internal sealed class SettingsView : Grid
 	{
 		StackPanel sp = new StackPanel();
 
+		_resetTutorialBtn = UiKit.MakeSecondaryButton("Reset tutorial progress", "rotate-ccw", delegate
+		{
+			if (IsEffectivelyDemo)
+			{
+				RaiseToast(DemoSaveHint, "warning");
+				return;
+			}
+			string blockReason;
+			if (!AppExecutionContext.GuardProductionOperation("reset tutorial progress", out blockReason))
+			{
+				RaiseToast(blockReason, "warning");
+				return;
+			}
+			_settings.TourCompleted = false;
+			_settings.CompletedTutorials.Clear();
+			Action<Settings> saved = SettingsSaved;
+			if (saved != null)
+				saved(_settings);
+			RaiseToast("Tutorial progress reset.", "success");
+		});
+
 		sp.Children.Add(UiKit.MakeSettingsSection(
 			"Help & Onboarding",
 			"Revisit the welcome setup, guided tours, or offline documentation anytime.",
@@ -1290,18 +1727,10 @@ internal sealed class SettingsView : Grid
 			UiKit.MakeSettingRow(
 				"Tutorial progress",
 				"Clear completion badges so all guided tours appear ready to replay.",
-				UiKit.MakeSecondaryButton("Reset tutorial progress", "rotate-ccw", delegate
-				{
-					_settings.TourCompleted = false;
-					_settings.CompletedTutorials.Clear();
-					Action<Settings> saved = SettingsSaved;
-					if (saved != null)
-						saved(_settings);
-					RaiseToast("Tutorial progress reset.", "success");
-				})),
+				_resetTutorialBtn),
 			UiKit.MakeSettingRow(
 				"Offline Help Center",
-				"Browse all 20 bundled guides, FAQs, and privacy documentation (shortcut: F1).",
+				"Browse all " + HelpContent.GetArticles().Count.ToString() + " bundled guides, FAQs, and privacy documentation (shortcut: F1).",
 				UiKit.MakeSecondaryButton("View help center", "book-open", delegate
 				{
 					Action<string> nav = NavigateRequested;
@@ -1346,7 +1775,7 @@ internal sealed class SettingsView : Grid
 		meta.VerticalAlignment = VerticalAlignment.Center;
 		StackPanel titleRow = new StackPanel { Orientation = Orientation.Horizontal };
 		titleRow.Children.Add(UiKit.MakeText("Storage Watch", 20, FontWeights.SemiBold, "TextPrimaryBrush", false));
-		Border vBadge = UiKit.MakeStatusBadge("Version 3.0.0", "blue");
+		Border vBadge = UiKit.MakeStatusBadge("Version " + HelpContent.GetDisplayVersion(), "blue");
 		vBadge.Margin = new Thickness(10, 0, 0, 0);
 		titleRow.Children.Add(vBadge);
 		Border licBadge = UiKit.MakeStatusBadge("MIT License", "neutral");
@@ -1368,15 +1797,26 @@ internal sealed class SettingsView : Grid
 		rightBtns.Orientation = Orientation.Horizontal;
 		rightBtns.VerticalAlignment = VerticalAlignment.Center;
 
-		Button diagBtn = UiKit.MakeSecondaryButton("Copy diagnostics", "copy", delegate
+		_copyDiagnosticsBtn = UiKit.MakeSecondaryButton("Copy diagnostics", "copy", delegate
 		{
+			if (IsEffectivelyDemo)
+			{
+				RaiseToast(DemoSaveHint, "warning");
+				return;
+			}
+			string blockReason;
+			if (!AppExecutionContext.GuardProductionOperation("copy diagnostics", out blockReason))
+			{
+				RaiseToast(blockReason, "warning");
+				return;
+			}
 			string report = AppServices.BuildDiagnosticsReport(_settings);
 			AppServices.CopyToClipboard(report);
 			RaiseToast("Diagnostics copied to clipboard.", "success");
 		});
-		diagBtn.Height = 36;
-		diagBtn.Margin = new Thickness(0, 0, 8, 0);
-		rightBtns.Children.Add(diagBtn);
+		_copyDiagnosticsBtn.Height = 36;
+		_copyDiagnosticsBtn.Margin = new Thickness(0, 0, 8, 0);
+		rightBtns.Children.Add(_copyDiagnosticsBtn);
 
 		Button repoBtn = UiKit.MakeSecondaryButton("GitHub", "external-link", delegate
 		{
@@ -1458,9 +1898,9 @@ internal sealed class SettingsView : Grid
 			UpdateHighContrastBadge();
 
 			// Monitoring
-			UpdateScheduleBadge(s.ScheduledMonitoringEnabled);
 			_scanIntervalBox.Text = s.ScanIntervalDays.ToString(CultureInfo.InvariantCulture);
 			_notifyHourCombo.SelectedIndex = ClampHour(s.PreferredNotificationHour);
+			_notifyHourChangedByUser = false;
 
 			// Notifications
 			_lowSpaceBox.Text = s.LowSpacePercent.ToString(CultureInfo.InvariantCulture);
@@ -1490,6 +1930,20 @@ internal sealed class SettingsView : Grid
 
 	private void SaveChanges()
 	{
+		if (IsEffectivelyDemo)
+		{
+			SetSaveStatus(DemoSaveHint, "WarningFgBrush");
+			RaiseToast(DemoSaveHint, "warning");
+			return;
+		}
+		string blockReason;
+		if (!AppExecutionContext.GuardProductionOperation("save settings", out blockReason))
+		{
+			SetSaveStatus(blockReason, "WarningFgBrush");
+			RaiseToast(blockReason, "warning");
+			return;
+		}
+
 		int scanInterval;
 		if (!TryParseIntRange(_scanIntervalBox.Text, 1, 90, out scanInterval))
 		{

@@ -32,7 +32,10 @@ internal sealed class DuplicateFinderView : Grid
 	private DuplicateReport _report;
 	private DuplicateGroup _selectedGroup;
 	private bool _isScanning;
+	private bool _isDemoMode;
 	private CancellationTokenSource _scanCts;
+
+	internal event Action<string, string> ToastRequested;
 
 	private static readonly long[] MinSizeValues = new long[]
 	{
@@ -203,6 +206,69 @@ internal sealed class DuplicateFinderView : Grid
 		Children.Add(_emptyHost);
 	}
 
+	private bool IsSampleActive()
+	{
+		return _isDemoMode || AppExecutionContext.IsSampleMode;
+	}
+
+	private bool GuardSampleMode(string operationName)
+	{
+		if (!IsSampleActive())
+			return true;
+
+		string reason;
+		if (AppExecutionContext.IsSampleMode)
+		{
+			AppExecutionContext.GuardProductionOperation(operationName, out reason);
+		}
+		else
+		{
+			reason = "Blocked in sample data mode: " + (operationName ?? "this action") + " cannot access real drives or files.";
+		}
+		RaiseToast(reason, "info");
+		return false;
+	}
+
+	private void RaiseToast(string message, string tone)
+	{
+		Action<string, string> h = ToastRequested;
+		if (h != null)
+			h(message, tone);
+	}
+
+	internal void SetDemoMode(bool isDemo)
+	{
+		if (_isDemoMode == isDemo)
+			return;
+
+		_isDemoMode = isDemo;
+		CancelScan();
+		_isScanning = false;
+		SetScanningUi(false);
+	}
+
+	internal void ClearState()
+	{
+		CancelScan();
+		_isScanning = false;
+		SetScanningUi(false);
+		_report = null;
+		_selectedGroup = null;
+		_folderBox.Text = string.Empty;
+		_summaryRow.Children.Clear();
+		_summaryRow.Visibility = Visibility.Collapsed;
+		_groupsHost.Children.Clear();
+		_detailsHost.Visibility = Visibility.Collapsed;
+		_bodyGrid.Visibility = Visibility.Collapsed;
+		_emptyHost.Child = UiKit.MakeEmptyState(
+			"shield-check",
+			"Nothing runs automatically",
+			"Duplicate Finder is strictly opt-in and read-only. Hashing reads file contents with SHA-256 to verify exact matches, skips cloud placeholders so nothing downloads, and detects NTFS hard links so shared files are never overstated as savings. Choose a folder and click Start search when ready.",
+			"Browse folder...",
+			OnBrowseClicked);
+		_emptyHost.Visibility = Visibility.Visible;
+	}
+
 	internal void UpdateSettings(Settings settings)
 	{
 		_settings = settings;
@@ -217,6 +283,7 @@ internal sealed class DuplicateFinderView : Grid
 	internal void CancelScan()
 	{
 		CancellationTokenSource cts = _scanCts;
+		_scanCts = null;
 		if (cts != null)
 		{
 			try { cts.Cancel(); } catch { }
@@ -226,6 +293,7 @@ internal sealed class DuplicateFinderView : Grid
 	internal void LoadSyntheticReport(DuplicateReport report)
 	{
 		CancelScan();
+		_scanCts = null;
 		_isScanning = false;
 		SetScanningUi(false);
 		_report = report;
@@ -246,6 +314,8 @@ internal sealed class DuplicateFinderView : Grid
 
 	private void OnBrowseClicked(object sender, RoutedEventArgs e)
 	{
+		if (!GuardSampleMode("browse folders"))
+			return;
 		using (System.Windows.Forms.FolderBrowserDialog dlg = new System.Windows.Forms.FolderBrowserDialog())
 		{
 			dlg.Description = "Choose a folder to scan for exact duplicate files (read-only)";
@@ -259,6 +329,8 @@ internal sealed class DuplicateFinderView : Grid
 
 	private void OnStartSearchClicked(object sender, RoutedEventArgs e)
 	{
+		if (!GuardSampleMode("start duplicate search"))
+			return;
 		if (_isScanning)
 			return;
 
@@ -303,6 +375,7 @@ internal sealed class DuplicateFinderView : Grid
 		CancellationTokenSource cts = new CancellationTokenSource();
 		_scanCts = cts;
 		CancellationToken token = cts.Token;
+		int startGeneration = AppExecutionContext.Generation;
 		Settings settingsSnapshot = _settings;
 
 		_isScanning = true;
@@ -321,7 +394,7 @@ internal sealed class DuplicateFinderView : Grid
 				{
 					Dispatcher.BeginInvoke(new Action(delegate
 					{
-						if (_scanCts == cts && _isScanning && !string.IsNullOrEmpty(status))
+						if (AppExecutionContext.Generation == startGeneration && _scanCts == cts && _isScanning && !string.IsNullOrEmpty(status))
 							_progressText.Text = status;
 					}));
 				}, settingsSnapshot);
@@ -337,7 +410,7 @@ internal sealed class DuplicateFinderView : Grid
 
 			Dispatcher.BeginInvoke(new Action(delegate
 			{
-				if (_scanCts != cts)
+				if (AppExecutionContext.Generation != startGeneration || _scanCts != cts)
 					return;
 
 				_scanCts = null;
@@ -612,7 +685,7 @@ internal sealed class DuplicateFinderView : Grid
 		_detailsHost.Visibility = Visibility.Visible;
 	}
 
-	private static Border BuildEntryCard(DuplicateEntry entry)
+	private Border BuildEntryCard(DuplicateEntry entry)
 	{
 		StackPanel sp = new StackPanel();
 
@@ -645,7 +718,12 @@ internal sealed class DuplicateFinderView : Grid
 
 		StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal };
 		string capturedPath = entry.Path;
-		Button revealBtn = UiKit.MakeGhostButton("Reveal in Explorer", "external-link", delegate { AppServices.RevealInExplorer(capturedPath); });
+		Button revealBtn = UiKit.MakeGhostButton("Reveal in Explorer", "external-link", delegate
+		{
+			if (!GuardSampleMode("open File Explorer"))
+				return;
+			AppServices.RevealInExplorer(capturedPath);
+		});
 		revealBtn.Height = 30;
 		btns.Children.Add(revealBtn);
 

@@ -105,9 +105,12 @@ internal sealed class ExplorerView : Grid
 	private string _sortColumn = "Allocated";
 	private bool _sortDescending = true;
 	private bool _isScanning;
+	private bool _isDemoMode;
 	private CancellationTokenSource _scanCts;
 	private int _lastProgressTick;
 	private bool _themeSubscribed;
+
+	internal event Action<string, string> ToastRequested;
 
 	private readonly List<string> _historyBack = new List<string>();
 	private readonly List<string> _historyForward = new List<string>();
@@ -512,6 +515,76 @@ internal sealed class ExplorerView : Grid
 		return null;
 	}
 
+	private bool IsSampleActive()
+	{
+		return _isDemoMode || AppExecutionContext.IsSampleMode;
+	}
+
+	private bool GuardSampleMode(string operationName)
+	{
+		if (!IsSampleActive())
+			return true;
+
+		string reason;
+		if (AppExecutionContext.IsSampleMode)
+		{
+			AppExecutionContext.GuardProductionOperation(operationName, out reason);
+		}
+		else
+		{
+			reason = "Blocked in sample data mode: " + (operationName ?? "this action") + " cannot access real drives or files.";
+		}
+		RaiseToast(reason, "info");
+		return false;
+	}
+
+	private void RaiseToast(string message, string tone)
+	{
+		Action<string, string> h = ToastRequested;
+		if (h != null)
+			h(message, tone);
+	}
+
+	internal void SetDemoMode(bool isDemo)
+	{
+		if (_isDemoMode == isDemo)
+			return;
+
+		_isDemoMode = isDemo;
+		CancelScan();
+		_isScanning = false;
+		SetScanningUi(false, string.Empty);
+		PopulateDriveCombo();
+	}
+
+	internal void ClearState()
+	{
+		CancelScan();
+		_isScanning = false;
+		SetScanningUi(false, string.Empty);
+		_analysis = null;
+		_currentPath = string.Empty;
+		_historyBack.Clear();
+		_historyForward.Clear();
+		_currentRows.Clear();
+		_selectedRow = null;
+		_listView.ItemsSource = null;
+		_treemap.SetItems(null, false);
+		_exportCsvBtn.IsEnabled = false;
+		_rescanBtn.IsEnabled = false;
+		_drawerHost.Visibility = Visibility.Collapsed;
+		_summaryStrip.Children.Clear();
+		_searchBox.Text = string.Empty;
+		UpdateNavButtons();
+		RenderBreadcrumbs(string.Empty);
+		ShowEmptyState(
+			"folder-open",
+			"Choose a folder or drive to explore",
+			"Select a local drive above or click Choose folder to inspect logical vs. allocated space, file types, largest files, and developer artifacts. Exploration is strictly read-only.",
+			"Choose folder...",
+			OnBrowseClicked);
+	}
+
 	internal void UpdateSettings(Settings settings, IList<DriveMetric> drives)
 	{
 		_settings = settings;
@@ -532,6 +605,7 @@ internal sealed class ExplorerView : Grid
 	internal void CancelScan()
 	{
 		CancellationTokenSource cts = _scanCts;
+		_scanCts = null;
 		if (cts != null)
 		{
 			try { cts.Cancel(); } catch { }
@@ -540,6 +614,8 @@ internal sealed class ExplorerView : Grid
 
 	internal void AnalyzePath(string path)
 	{
+		if (!GuardSampleMode("analyze folder"))
+			return;
 		if (string.IsNullOrEmpty(path))
 			return;
 		string trimmed = path.Trim();
@@ -568,6 +644,7 @@ internal sealed class ExplorerView : Grid
 		CancellationTokenSource cts = new CancellationTokenSource();
 		_scanCts = cts;
 		CancellationToken token = cts.Token;
+		int startGeneration = AppExecutionContext.Generation;
 
 		_isScanning = true;
 		_lastProgressTick = Environment.TickCount;
@@ -589,7 +666,7 @@ internal sealed class ExplorerView : Grid
 						_lastProgressTick = now;
 						Dispatcher.BeginInvoke(new Action(delegate
 						{
-							if (_scanCts == cts && _isScanning)
+							if (AppExecutionContext.Generation == startGeneration && _scanCts == cts && _isScanning)
 								_progressCountText.Text = count.ToString("N0", CultureInfo.InvariantCulture) + " files scanned";
 						}));
 					}
@@ -606,7 +683,7 @@ internal sealed class ExplorerView : Grid
 
 			Dispatcher.BeginInvoke(new Action(delegate
 			{
-				if (_scanCts != cts)
+				if (AppExecutionContext.Generation != startGeneration || _scanCts != cts)
 					return;
 
 				_scanCts = null;
@@ -651,6 +728,7 @@ internal sealed class ExplorerView : Grid
 	internal void LoadSyntheticAnalysis(Analysis analysis, bool fastMode)
 	{
 		CancelScan();
+		_scanCts = null;
 		_isScanning = false;
 		SetScanningUi(false, string.Empty);
 
@@ -719,15 +797,18 @@ internal sealed class ExplorerView : Grid
 				}
 			}
 
-			try
+			if (!IsSampleActive())
 			{
-				foreach (string r in Policy.Drives())
+				try
 				{
-					if (added.Add(r))
-						_driveCombo.Items.Add(r);
+					foreach (string r in Policy.Drives())
+					{
+						if (added.Add(r))
+							_driveCombo.Items.Add(r);
+					}
 				}
+				catch { }
 			}
-			catch { }
 
 			if (!string.IsNullOrEmpty(prev))
 			{
@@ -780,7 +861,7 @@ internal sealed class ExplorerView : Grid
 
 	private void OnDriveSelectionChanged(object sender, SelectionChangedEventArgs e)
 	{
-		if (_suppressDriveEvent)
+		if (_suppressDriveEvent || IsSampleActive())
 			return;
 		string drive = _driveCombo.SelectedItem as string;
 		if (!string.IsNullOrEmpty(drive))
@@ -789,6 +870,8 @@ internal sealed class ExplorerView : Grid
 
 	private void OnBrowseClicked(object sender, RoutedEventArgs e)
 	{
+		if (!GuardSampleMode("browse folders"))
+			return;
 		using (System.Windows.Forms.FolderBrowserDialog dlg = new System.Windows.Forms.FolderBrowserDialog())
 		{
 			dlg.Description = "Choose a local folder to analyze (read-only)";
@@ -802,6 +885,8 @@ internal sealed class ExplorerView : Grid
 
 	private void OnRescanClicked(object sender, RoutedEventArgs e)
 	{
+		if (!GuardSampleMode("rescan folder"))
+			return;
 		if (!string.IsNullOrEmpty(_currentPath))
 			AnalyzePath(_currentPath);
 	}
@@ -1509,7 +1594,12 @@ internal sealed class ExplorerView : Grid
 			copyBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
 			actions.Children.Add(copyBtn);
 
-			Button revealBtn = UiKit.MakeSecondaryButton("Reveal in Explorer", "external-link", delegate { AppServices.RevealInExplorer(row.FullPath); });
+			Button revealBtn = UiKit.MakeSecondaryButton("Reveal in Explorer", "external-link", delegate
+			{
+				if (!GuardSampleMode("open File Explorer"))
+					return;
+				AppServices.RevealInExplorer(row.FullPath);
+			});
 			revealBtn.Margin = new Thickness(0, 0, 0, 8);
 			revealBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
 			actions.Children.Add(revealBtn);
@@ -1560,44 +1650,82 @@ internal sealed class ExplorerView : Grid
 		if (_analysis == null || _currentRows == null || _currentRows.Count == 0)
 			return;
 
-		string[] headers = new string[]
-		{
-			"Mode",
-			"Name",
-			"FullPath",
-			"Files",
-			"LogicalBytes",
-			"AllocatedBytes",
-			"SharePercent",
-			"SharedHardLinks",
-			"UnknownAllocation",
-			"CloudPlaceholders",
-			"LastModified"
-		};
+		bool isSample = IsSampleActive();
+		string[] headers = isSample
+			? new string[]
+			{
+				"DataSource (SAMPLE DATA)",
+				"Mode",
+				"Name",
+				"FullPath",
+				"Files",
+				"LogicalBytes",
+				"AllocatedBytes",
+				"SharePercent",
+				"SharedHardLinks",
+				"UnknownAllocation",
+				"CloudPlaceholders",
+				"LastModified"
+			}
+			: new string[]
+			{
+				"Mode",
+				"Name",
+				"FullPath",
+				"Files",
+				"LogicalBytes",
+				"AllocatedBytes",
+				"SharePercent",
+				"SharedHardLinks",
+				"UnknownAllocation",
+				"CloudPlaceholders",
+				"LastModified"
+			};
 
 		string modeName = _modeBar.SelectedOption;
 		List<string[]> csvRows = new List<string[]>();
 		for (int i = 0; i < _currentRows.Count; i++)
 		{
 			ExplorerRow r = _currentRows[i];
-			csvRows.Add(new string[]
+			if (isSample)
 			{
-				modeName,
-				r.DisplayName ?? string.Empty,
-				r.FullPath ?? string.Empty,
-				r.Files.ToString(CultureInfo.InvariantCulture),
-				r.Logical.ToString(CultureInfo.InvariantCulture),
-				_analysis.FastMode ? string.Empty : r.Allocated.ToString(CultureInfo.InvariantCulture),
-				(r.Share * 100.0).ToString("F2", CultureInfo.InvariantCulture),
-				r.Shared.ToString(CultureInfo.InvariantCulture),
-				r.Unknown.ToString(CultureInfo.InvariantCulture),
-				r.CloudPlaceholders.ToString(CultureInfo.InvariantCulture),
-				r.ModifiedText ?? string.Empty
-			});
+				csvRows.Add(new string[]
+				{
+					"SAMPLE DATA",
+					modeName,
+					r.DisplayName ?? string.Empty,
+					r.FullPath ?? string.Empty,
+					r.Files.ToString(CultureInfo.InvariantCulture),
+					r.Logical.ToString(CultureInfo.InvariantCulture),
+					_analysis.FastMode ? string.Empty : r.Allocated.ToString(CultureInfo.InvariantCulture),
+					(r.Share * 100.0).ToString("F2", CultureInfo.InvariantCulture),
+					r.Shared.ToString(CultureInfo.InvariantCulture),
+					r.Unknown.ToString(CultureInfo.InvariantCulture),
+					r.CloudPlaceholders.ToString(CultureInfo.InvariantCulture),
+					r.ModifiedText ?? string.Empty
+				});
+			}
+			else
+			{
+				csvRows.Add(new string[]
+				{
+					modeName,
+					r.DisplayName ?? string.Empty,
+					r.FullPath ?? string.Empty,
+					r.Files.ToString(CultureInfo.InvariantCulture),
+					r.Logical.ToString(CultureInfo.InvariantCulture),
+					_analysis.FastMode ? string.Empty : r.Allocated.ToString(CultureInfo.InvariantCulture),
+					(r.Share * 100.0).ToString("F2", CultureInfo.InvariantCulture),
+					r.Shared.ToString(CultureInfo.InvariantCulture),
+					r.Unknown.ToString(CultureInfo.InvariantCulture),
+					r.CloudPlaceholders.ToString(CultureInfo.InvariantCulture),
+					r.ModifiedText ?? string.Empty
+				});
+			}
 		}
 
 		Window owner = Window.GetWindow(this);
-		AppServices.SaveCsvWithDialog(owner, "storage-explorer.csv", headers, csvRows);
+		AppServices.SaveCsvWithDialog(owner, isSample ? "storage-explorer-sample-data.csv" : "storage-explorer.csv", headers, csvRows);
 	}
 
 	private void ShowEmptyState(string icon, string title, string description, string actionLabel, RoutedEventHandler onAction)

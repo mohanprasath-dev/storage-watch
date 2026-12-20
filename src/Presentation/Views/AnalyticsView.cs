@@ -17,6 +17,7 @@ internal sealed class AnalyticsView : Grid
 	private readonly SegmentedControl _modeToggle;
 
 	private readonly Border _demoBanner;
+	private readonly Button _exitDemoBtn;
 	private readonly Button _previewDemoBtn;
 	private readonly Border _chartHostCard;
 	private readonly StorageChart _chart;
@@ -47,6 +48,7 @@ internal sealed class AnalyticsView : Grid
 	private bool _suppressEvents;
 	private bool _showDataTable;
 	private bool _isDemoMode;
+	private bool _isGlobalDemoMode;
 
 	internal AnalyticsView()
 	{
@@ -112,12 +114,12 @@ internal sealed class AnalyticsView : Grid
 		SetColumn(demoMsg, 1);
 		demoGrid.Children.Add(demoMsg);
 
-		Button exitDemoBtn = UiKit.MakeGhostButton("Exit preview", "x", delegate
+		_exitDemoBtn = UiKit.MakeGhostButton("Exit preview", "x", delegate
 		{
 			ShowDemoPreview(false);
 		});
-		SetColumn(exitDemoBtn, 2);
-		demoGrid.Children.Add(exitDemoBtn);
+		SetColumn(_exitDemoBtn, 2);
+		demoGrid.Children.Add(_exitDemoBtn);
 		_demoBanner.Child = demoGrid;
 		root.Children.Add(_demoBanner);
 
@@ -380,7 +382,9 @@ internal sealed class AnalyticsView : Grid
 		_settings = settings;
 		_drives = drives != null ? new List<DriveMetric>(drives) : new List<DriveMetric>();
 		_report = report;
-		_realSamples = History.LoadFreeSamples();
+		_realSamples = (_isGlobalDemoMode || AppExecutionContext.IsSampleMode)
+			? new List<History.FreeSample>()
+			: History.LoadFreeSamples();
 
 		PopulateDriveCombo();
 		RenderAll();
@@ -391,15 +395,31 @@ internal sealed class AnalyticsView : Grid
 		_settings = settings;
 		if (drives != null)
 			_drives = new List<DriveMetric>(drives);
-		_realSamples = History.LoadFreeSamples();
+		_realSamples = (_isGlobalDemoMode || AppExecutionContext.IsSampleMode)
+			? new List<History.FreeSample>()
+			: History.LoadFreeSamples();
 
 		PopulateDriveCombo();
 		RenderAll();
 	}
 
+	internal void SetGlobalDemoMode(bool isDemo)
+	{
+		_isGlobalDemoMode = isDemo;
+		_exitDemoBtn.Visibility = _isGlobalDemoMode ? Visibility.Collapsed : Visibility.Visible;
+		_isDemoMode = isDemo;
+		_demoBanner.Visibility = _isDemoMode ? Visibility.Visible : Visibility.Collapsed;
+		if (isDemo)
+			_realSamples = new List<History.FreeSample>();
+		RenderAll();
+	}
+
 	internal void ShowDemoPreview(bool enable)
 	{
+		if (!enable && _isGlobalDemoMode)
+			return;
 		_isDemoMode = enable;
+		_exitDemoBtn.Visibility = _isGlobalDemoMode ? Visibility.Collapsed : Visibility.Visible;
 		_demoBanner.Visibility = _isDemoMode ? Visibility.Visible : Visibility.Collapsed;
 		RenderAll();
 	}
@@ -730,6 +750,18 @@ internal sealed class AnalyticsView : Grid
 	{
 		_changesGrownHost.Children.Clear();
 		_changesShrunkHost.Children.Clear();
+
+		if (_isDemoMode && !_isGlobalDemoMode)
+		{
+			_changesCaption.Text = "Hidden in preview";
+			TextBlock p1 = UiKit.MakeText("Real folder changes are hidden during example chart preview.", 12, FontWeights.Normal, "TextMutedBrush", false);
+			p1.TextWrapping = TextWrapping.Wrap;
+			_changesGrownHost.Children.Add(p1);
+			TextBlock p2 = UiKit.MakeText("Exit preview to view changes from your real scan snapshots.", 12, FontWeights.Normal, "TextMutedBrush", false);
+			p2.TextWrapping = TextWrapping.Wrap;
+			_changesShrunkHost.Children.Add(p2);
+			return;
+		}
 
 		if (_report == null || !_report.HasBaseline || _report.Rows == null)
 		{

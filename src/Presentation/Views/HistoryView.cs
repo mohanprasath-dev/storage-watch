@@ -42,6 +42,7 @@ internal sealed class HistoryView : Grid
 	private bool _syntheticMode;
 
 	internal event Action<string> AnalyzeFolderRequested;
+	internal event Action<string, string> ToastRequested;
 
 	private sealed class SnapshotEntryView
 	{
@@ -70,6 +71,18 @@ internal sealed class HistoryView : Grid
 
 		Button openFolderBtn = UiKit.MakeSecondaryButton("Open reports folder", "folder-open", delegate
 		{
+			if (_syntheticMode || AppExecutionContext.IsSampleMode)
+			{
+				string reason;
+				if (AppExecutionContext.IsSampleMode)
+					AppExecutionContext.GuardProductionOperation("open reports folder", out reason);
+				else
+					reason = "Reports folder is disabled while viewing synthetic preview data.";
+				Action<string, string> th = ToastRequested;
+				if (th != null)
+					th(reason, "info");
+				return;
+			}
 			AppServices.OpenDataFolder();
 		});
 		headerActions.Children.Add(openFolderBtn);
@@ -779,7 +792,10 @@ internal sealed class HistoryView : Grid
 		if (_filteredChanges.Count == 0)
 			return;
 
-		string[] headers = new string[] { "Status", "Path", "CurrentBytes", "PreviousBytes", "DeltaBytes" };
+		bool isSample = _syntheticMode || AppExecutionContext.IsSampleMode;
+		string[] headers = isSample
+			? new string[] { "DataSource (SAMPLE DATA)", "Status", "Path", "CurrentBytes", "PreviousBytes", "DeltaBytes" }
+			: new string[] { "Status", "Path", "CurrentBytes", "PreviousBytes", "DeltaBytes" };
 		List<string[]> rows = new List<string[]>();
 		for (int i = 0; i < _filteredChanges.Count; i++)
 		{
@@ -787,17 +803,32 @@ internal sealed class HistoryView : Grid
 			string statusLabel = string.Equals(c.Status, "Removed", StringComparison.OrdinalIgnoreCase)
 				? "Removed from report"
 				: c.Status;
-			rows.Add(new string[]
+			if (isSample)
 			{
-				statusLabel,
-				c.Path ?? string.Empty,
-				c.CurrentBytes.ToString(CultureInfo.InvariantCulture),
-				c.PreviousBytes.ToString(CultureInfo.InvariantCulture),
-				c.DeltaBytes.ToString(CultureInfo.InvariantCulture)
-			});
+				rows.Add(new string[]
+				{
+					"SAMPLE DATA",
+					statusLabel,
+					c.Path ?? string.Empty,
+					c.CurrentBytes.ToString(CultureInfo.InvariantCulture),
+					c.PreviousBytes.ToString(CultureInfo.InvariantCulture),
+					c.DeltaBytes.ToString(CultureInfo.InvariantCulture)
+				});
+			}
+			else
+			{
+				rows.Add(new string[]
+				{
+					statusLabel,
+					c.Path ?? string.Empty,
+					c.CurrentBytes.ToString(CultureInfo.InvariantCulture),
+					c.PreviousBytes.ToString(CultureInfo.InvariantCulture),
+					c.DeltaBytes.ToString(CultureInfo.InvariantCulture)
+				});
+			}
 		}
 
-		AppServices.SaveCsvWithDialog(Window.GetWindow(this), "storage-history-diff.csv", headers, rows);
+		AppServices.SaveCsvWithDialog(Window.GetWindow(this), isSample ? "storage-history-diff-sample-data.csv" : "storage-history-diff.csv", headers, rows);
 	}
 
 	private void UpdateRetentionText()

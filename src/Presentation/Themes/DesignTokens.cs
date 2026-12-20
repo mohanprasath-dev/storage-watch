@@ -71,6 +71,7 @@ internal static class DesignTokens
 	private static bool _isDark;
 	private static bool _reducedMotion;
 	private static bool _listeningToSystem;
+	private static bool _wasHighContrast;
 
 	internal static event EventHandler ThemeChanged;
 
@@ -93,6 +94,7 @@ internal static class DesignTokens
 		_reducedMotion = reducedMotion;
 		_themeMode = NormalizeMode(preferredMode);
 		_isDark = ResolveIsDark(_themeMode);
+		_wasHighContrast = SystemParameters.HighContrast;
 		ApplyResources(_isDark);
 
 		if (!_listeningToSystem)
@@ -162,7 +164,9 @@ internal static class DesignTokens
 
 	private static void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
 	{
-		if (_themeMode != "System" && !SystemParameters.HighContrast)
+		bool hcNow = SystemParameters.HighContrast;
+		bool hcChanged = hcNow != _wasHighContrast;
+		if (!hcChanged && _themeMode != "System")
 			return;
 		Application app = Application.Current;
 		if (app == null)
@@ -170,9 +174,11 @@ internal static class DesignTokens
 		app.Dispatcher.BeginInvoke(new Action(delegate
 		{
 			bool nextDark = ResolveIsDark(_themeMode);
-			if (nextDark != _isDark || SystemParameters.HighContrast)
+			bool currentHc = SystemParameters.HighContrast;
+			if (nextDark != _isDark || currentHc != _wasHighContrast)
 			{
 				_isDark = nextDark;
+				_wasHighContrast = currentHc;
 				ApplyResources(nextDark);
 				EventHandler handler = ThemeChanged;
 				if (handler != null)
@@ -226,6 +232,7 @@ internal static class DesignTokens
 			dict["SurfaceSecondaryBrush"] = SystemColors.ControlBrush;
 			dict["SurfaceElevatedBrush"] = SystemColors.WindowBrush;
 			dict["HoverBrush"] = SystemColors.HighlightBrush;
+			dict["PressedBrush"] = SystemColors.HighlightBrush;
 			dict["SelectedBrush"] = SystemColors.HighlightBrush;
 			dict["TextPrimaryBrush"] = SystemColors.WindowTextBrush;
 			dict["TextSecondaryBrush"] = SystemColors.WindowTextBrush;
@@ -233,16 +240,34 @@ internal static class DesignTokens
 			dict["BorderSubtleBrush"] = SystemColors.WindowFrameBrush;
 			dict["BorderStrongBrush"] = SystemColors.WindowTextBrush;
 			dict["PrimaryBtnBgBrush"] = SystemColors.HighlightBrush;
+			dict["PrimaryBtnHoverBrush"] = SystemColors.HighlightBrush;
 			dict["PrimaryBtnFgBrush"] = SystemColors.HighlightTextBrush;
 			dict["NavActiveBgBrush"] = SystemColors.HighlightBrush;
 			dict["NavActiveFgBrush"] = SystemColors.HighlightTextBrush;
 			dict["FocusRingBrush"] = SystemColors.HighlightBrush;
 			dict["DisabledFgBrush"] = SystemColors.GrayTextBrush;
 			dict["SuccessFgBrush"] = SystemColors.WindowTextBrush;
+			dict["SuccessBgBrush"] = SystemColors.ControlBrush;
 			dict["WarningFgBrush"] = SystemColors.WindowTextBrush;
+			dict["WarningBgBrush"] = SystemColors.ControlBrush;
 			dict["CriticalFgBrush"] = SystemColors.WindowTextBrush;
+			dict["CriticalBgBrush"] = SystemColors.ControlBrush;
+			dict["InfoFgBrush"] = SystemColors.WindowTextBrush;
+			dict["InfoBgBrush"] = SystemColors.ControlBrush;
 			dict["BrandMarkBrush"] = SystemColors.WindowTextBrush;
-			dict["ScrimBrush"] = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0));
+			dict["InputBgBrush"] = SystemColors.WindowBrush;
+			dict["BarTrackBrush"] = SystemColors.ControlBrush;
+			dict["ScrollThumbBrush"] = SystemColors.ControlDarkBrush;
+			dict["ScrollThumbHoverBrush"] = SystemColors.HighlightBrush;
+			dict["FolderBlueBrush"] = SystemColors.ControlBrush;
+			dict["FolderSageBrush"] = SystemColors.ControlBrush;
+			dict["FolderYellowBrush"] = SystemColors.ControlBrush;
+			dict["FolderLavenderBrush"] = SystemColors.ControlBrush;
+			dict["ScrimBrush"] = FreezeBrush(new SolidColorBrush(Color.FromArgb(190, 0, 0, 0)));
+			dict["BgColor"] = SystemColors.WindowColor;
+			dict["SurfacePrimaryColor"] = SystemColors.WindowColor;
+			dict["TextPrimaryColor"] = SystemColors.WindowTextColor;
+			dict["BorderSubtleColor"] = SystemColors.WindowFrameColor;
 			return;
 		}
 

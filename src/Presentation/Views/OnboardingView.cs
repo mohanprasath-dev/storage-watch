@@ -28,6 +28,7 @@ internal sealed class OnboardingView : Grid
 	private int _currentStep;
 	private bool _suppressThemeEvent;
 	private bool _themeHooked;
+	private bool _isDemoMode;
 
 	// Step-specific interactive controls retained while moving across steps
 	private ContentControl _logoHost;
@@ -44,6 +45,20 @@ internal sealed class OnboardingView : Grid
 	private TextBlock _prefErrorText;
 	private List<string> _selectedDrivesCache = new List<string>();
 
+	// Draft values cached across Back/Continue so edits are never wiped and nothing persists until Finish
+	private bool _hasPrefDraft;
+	private bool _draftScheduled;
+	private int _draftHour;
+	private string _draftIntervalText = string.Empty;
+	private string _draftLowSpaceText = string.Empty;
+	private string _draftSuddenDropText = string.Empty;
+	private bool _draftQuietHours;
+	private int _draftIntervalDays;
+	private int _draftLowSpacePct;
+	private double _draftSuddenDropGiB;
+
+	private bool IsEffectivelyDemo { get { return _isDemoMode || AppExecutionContext.IsSampleMode; } }
+
 	internal event Action<bool> Completed;
 	internal event Action Skipped;
 	internal event Action StartTourRequested;
@@ -52,10 +67,17 @@ internal sealed class OnboardingView : Grid
 	internal event Action<string> ThemeChangedRequested;
 
 	internal OnboardingView(Settings settings)
+		: this(settings, false)
+	{
+	}
+
+	internal OnboardingView(Settings settings, bool isDemoMode)
 	{
 		_settings = settings ?? new Settings();
+		_isDemoMode = isDemoMode;
 		Panel.SetZIndex(this, 950);
 		ClipToBounds = true;
+		Focusable = true;
 		SetResourceReference(BackgroundProperty, "ScrimBrush");
 		AutomationProperties.SetName(this, "Storage Watch welcome setup");
 
@@ -138,11 +160,30 @@ internal sealed class OnboardingView : Grid
 
 		ApplyThemeVisuals();
 
-		Loaded += delegate { HookTheme(); };
+		Loaded += delegate
+		{
+			HookTheme();
+			Focus();
+		};
 		Unloaded += delegate { UnhookTheme(); };
+		PreviewKeyDown += OnOnboardingKeyDown;
 		HookTheme();
 
 		ShowStep(0);
+	}
+
+	internal void SetDemoMode(bool isDemo)
+	{
+		_isDemoMode = isDemo;
+	}
+
+	private void OnOnboardingKeyDown(object sender, KeyEventArgs e)
+	{
+		if (e.Key == Key.Escape)
+		{
+			RaiseSkipped();
+			e.Handled = true;
+		}
 	}
 
 	private void HookTheme()
@@ -269,7 +310,7 @@ internal sealed class OnboardingView : Grid
 		_logoHost.Content = BrandAssets.CreateLogo(64, variant);
 		sp.Children.Add(_logoHost);
 
-		Border versionBadge = UiKit.MakeStatusBadge("Storage Watch v3.0", "neutral");
+		Border versionBadge = UiKit.MakeStatusBadge("Storage Watch v" + HelpContent.GetDisplayVersion(), "neutral");
 		versionBadge.HorizontalAlignment = HorizontalAlignment.Center;
 		versionBadge.Margin = new Thickness(0, 0, 0, 14);
 		sp.Children.Add(versionBadge);
@@ -310,10 +351,11 @@ internal sealed class OnboardingView : Grid
 			if (_suppressThemeEvent)
 				return;
 			string mode = IndexToMode(_themeSelector.SelectedIndex);
-			_settings.ThemeMode = mode;
+			if (!IsEffectivelyDemo)
+				_settings.ThemeMode = mode;
 			DesignTokens.SetThemeMode(mode);
 			Action<string> h = ThemeChangedRequested;
-			if (h != null)
+			if (h != null && !IsEffectivelyDemo)
 				h(mode);
 		};
 		themeRow.Children.Add(_themeSelector);
@@ -376,7 +418,7 @@ internal sealed class OnboardingView : Grid
 		List<DriveMetric> drives = new List<DriveMetric>();
 		try
 		{
-			drives = AppServices.MeasureDrives(_settings, true);
+			drives = IsEffectivelyDemo ? DemoDataProvider.Create().Drives : AppServices.MeasureDrives(_settings, true);
 		}
 		catch
 		{
@@ -579,7 +621,7 @@ internal sealed class OnboardingView : Grid
 		sp.Children.Add(title);
 
 		TextBlock sub = UiKit.MakeText(
-			"Automatic monitoring only checks space and records trends — it never cleans up files for you.",
+			"Automatic monitoring only checks space and records trends — it is opt-in, never cleans up files for you, and can be configured anytime in Settings → Monitoring.",
 			13.5, FontWeights.Normal, "TextSecondaryBrush", false);
 		sub.TextWrapping = TextWrapping.Wrap;
 		sub.LineHeight = 20;
@@ -588,7 +630,7 @@ internal sealed class OnboardingView : Grid
 
 		// Plain-language 3-part distinction card
 		StackPanel modesList = new StackPanel();
-		modesList.Children.Add(MakeMonitoringModeRow("clock", "Daily free-space check", "Lightweight — quickly records free space once a day and watches for sudden drops."));
+		modesList.Children.Add(MakeMonitoringModeRow("clock", "Daily free-space check (opt-in)", "Lightweight — quickly records free space once a day when enabled in Settings → Monitoring."));
 		modesList.Children.Add(MakeMonitoringModeRow("folder-open", "Detailed folder scan", "Scheduled interval — updates folder sizes and growth history for Explore storage."));
 		modesList.Children.Add(MakeMonitoringModeRow("shield-check", "User-initiated cleanup", "Never automatic — files only move to the Recycle Bin after you review and confirm."));
 
@@ -596,23 +638,30 @@ internal sealed class OnboardingView : Grid
 		modesCard.Margin = new Thickness(0, 0, 0, 14);
 		sp.Children.Add(modesCard);
 
-		_scheduledToggle = MakeToggle(_settings.ScheduledMonitoringEnabled, "Enable scheduled daily check");
-		_hourCombo = MakeHourCombo(_settings.PreferredNotificationHour);
-		_intervalBox = MakeNumericBox(_settings.ScanIntervalDays.ToString(CultureInfo.InvariantCulture), 72, "Scan interval days");
-		_lowSpaceBox = MakeNumericBox(_settings.LowSpacePercent.ToString(CultureInfo.InvariantCulture), 72, "Low-space threshold percent");
-		_suddenDropBox = MakeNumericBox(_settings.SuddenDropGiB.ToString("0.#", CultureInfo.InvariantCulture), 72, "Sudden drop threshold GiB");
-		_quietHoursToggle = MakeToggle(_settings.QuietHoursEnabled, "Enable quiet hours (22:00 to 07:00)");
+		bool initScheduled = _hasPrefDraft ? _draftScheduled : _settings.ScheduledMonitoringEnabled;
+		int initHour = _hasPrefDraft ? _draftHour : _settings.PreferredNotificationHour;
+		string initInterval = _hasPrefDraft ? _draftIntervalText : _settings.ScanIntervalDays.ToString(CultureInfo.InvariantCulture);
+		string initLowSpace = _hasPrefDraft ? _draftLowSpaceText : _settings.LowSpacePercent.ToString(CultureInfo.InvariantCulture);
+		string initSuddenDrop = _hasPrefDraft ? _draftSuddenDropText : _settings.SuddenDropGiB.ToString("0.#", CultureInfo.InvariantCulture);
+		bool initQuiet = _hasPrefDraft ? _draftQuietHours : _settings.QuietHoursEnabled;
+
+		_scheduledToggle = MakeToggle(initScheduled, "Prefer daily scheduled check (opt-in)");
+		_hourCombo = MakeHourCombo(initHour);
+		_intervalBox = MakeNumericBox(initInterval, 72, "Scan interval days");
+		_lowSpaceBox = MakeNumericBox(initLowSpace, 72, "Low-space threshold percent");
+		_suddenDropBox = MakeNumericBox(initSuddenDrop, 72, "Sudden drop threshold GiB");
+		_quietHoursToggle = MakeToggle(initQuiet, "Enable quiet hours (22:00 to 07:00)");
 
 		Border card = UiKit.MakeSettingsSection(
 			null,
 			null,
 			UiKit.MakeSettingRow(
-				"Automatic daily free-space check",
-				"Creates or updates a per-user Windows Task Scheduler job (StorageWatch-<your user SID>) that runs silently under your standard account — no admin rights needed.",
+				"Automatic daily free-space check (opt-in)",
+				"Saves your preference only — no background task is created by this wizard. Enable the per-user Windows Task Scheduler job anytime in Settings → Monitoring with no admin rights needed.",
 				_scheduledToggle),
 			UiKit.MakeSettingRow(
-				"Daily check time",
-				"Local hour when the lightweight check runs (default 10:00).",
+				"Preferred daily check time",
+				"Suggested local hour used when you enable the scheduled task in Settings → Monitoring (default 10:00).",
 				_hourCombo),
 			UiKit.MakeSettingRow(
 				"Detailed folder scan interval (days)",
@@ -794,12 +843,15 @@ internal sealed class OnboardingView : Grid
 		string drivesSummary = _selectedDrivesCache.Count > 0
 			? string.Join(", ", _selectedDrivesCache.ToArray())
 			: "local drives";
-		string scheduleSummary = _settings.ScheduledMonitoringEnabled
-			? string.Format(CultureInfo.InvariantCulture, "Daily check at {0:00}:00", _settings.PreferredNotificationHour)
-			: "Manual scans only";
+		bool optInPref = _hasPrefDraft ? _draftScheduled : _settings.ScheduledMonitoringEnabled;
+		int preferredHour = _hasPrefDraft ? _draftHour : _settings.PreferredNotificationHour;
+		int lowPct = _hasPrefDraft && _draftLowSpacePct > 0 ? _draftLowSpacePct : _settings.LowSpacePercent;
+		string scheduleSummary = optInPref
+			? string.Format(CultureInfo.InvariantCulture, "Daily check is opt-in (enable {0:00}:00 anytime in Settings → Monitoring)", preferredHour)
+			: "Manual scans only (enable scheduling anytime in Settings → Monitoring)";
 
 		TextBlock copy = UiKit.MakeText(
-			"Checking " + drivesSummary + "  ·  " + scheduleSummary + "  ·  Low-space warning below " + _settings.LowSpacePercent.ToString(CultureInfo.InvariantCulture) + "%.",
+			"Checking " + drivesSummary + "  ·  " + scheduleSummary + "  ·  Low-space warning below " + lowPct.ToString(CultureInfo.InvariantCulture) + "%.",
 			13, FontWeights.Medium, "TextSecondaryBrush", false);
 		copy.TextAlignment = TextAlignment.Center;
 		copy.TextWrapping = TextWrapping.Wrap;
@@ -852,8 +904,37 @@ internal sealed class OnboardingView : Grid
 
 	private void OnBackClicked()
 	{
+		if (_currentStep == 1)
+			CaptureDrivesSelectionDraft();
+		else if (_currentStep == 2)
+			CapturePreferencesDraft();
 		if (_currentStep > 0)
 			ShowStep(_currentStep - 1);
+	}
+
+	private void CaptureDrivesSelectionDraft()
+	{
+		List<string> selected = new List<string>();
+		for (int i = 0; i < _driveCheckboxes.Count && i < _driveRoots.Count; i++)
+		{
+			if (_driveCheckboxes[i].IsChecked == true)
+				selected.Add(_driveRoots[i]);
+		}
+		if (selected.Count > 0)
+			_selectedDrivesCache = selected;
+	}
+
+	private void CapturePreferencesDraft()
+	{
+		if (_scheduledToggle == null || _hourCombo == null || _intervalBox == null || _lowSpaceBox == null || _suddenDropBox == null || _quietHoursToggle == null)
+			return;
+		_hasPrefDraft = true;
+		_draftScheduled = (_scheduledToggle.IsChecked == true);
+		_draftHour = _hourCombo.SelectedIndex >= 0 ? _hourCombo.SelectedIndex : 10;
+		_draftIntervalText = _intervalBox.Text ?? string.Empty;
+		_draftLowSpaceText = _lowSpaceBox.Text ?? string.Empty;
+		_draftSuddenDropText = _suddenDropBox.Text ?? string.Empty;
+		_draftQuietHours = (_quietHoursToggle.IsChecked == true);
 	}
 
 	private void OnNextClicked()
@@ -901,24 +982,8 @@ internal sealed class OnboardingView : Grid
 			return false;
 		}
 
+		// Defer disk persistence until onboarding completion so skipping or entering demo mode never writes files.
 		_selectedDrivesCache = selected;
-		if (selected.Count > 0)
-		{
-			try
-			{
-				AppServices.SaveMonitoredDrives(selected);
-			}
-			catch (Exception ex)
-			{
-				if (_driveErrorText != null)
-				{
-					_driveErrorText.Text = "Could not save drive selection: " + ex.Message;
-					_driveErrorText.Visibility = Visibility.Visible;
-				}
-				return false;
-			}
-		}
-
 		if (_driveErrorText != null)
 			_driveErrorText.Visibility = Visibility.Collapsed;
 		return true;
@@ -926,37 +991,71 @@ internal sealed class OnboardingView : Grid
 
 	private bool CommitPreferencesStep()
 	{
+		CapturePreferencesDraft();
+
 		int interval;
-		if (!int.TryParse(_intervalBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out interval) || interval < 1 || interval > 90)
+		if (!int.TryParse(_draftIntervalText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out interval) || interval < 1 || interval > 90)
 		{
 			ShowPrefError("Detailed folder scan interval must be a whole number between 1 and 90 days.");
 			return false;
 		}
 
 		int lowPct;
-		if (!int.TryParse(_lowSpaceBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out lowPct) || lowPct < 1 || lowPct > 50)
+		if (!int.TryParse(_draftLowSpaceText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out lowPct) || lowPct < 1 || lowPct > 50)
 		{
 			ShowPrefError("Low-space warning must be a whole number between 1% and 50%.");
 			return false;
 		}
 
 		double dropGiB;
-		if (!double.TryParse(_suddenDropBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dropGiB) || double.IsNaN(dropGiB) || double.IsInfinity(dropGiB) || dropGiB < 0.5 || dropGiB > 500.0)
+		if (!double.TryParse(_draftSuddenDropText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dropGiB) || double.IsNaN(dropGiB) || double.IsInfinity(dropGiB) || dropGiB < 0.5 || dropGiB > 500.0)
 		{
 			ShowPrefError("Sudden drop alert must be between 0.5 and 500 GiB.");
 			return false;
 		}
 
-		_settings.ScheduledMonitoringEnabled = (_scheduledToggle.IsChecked == true);
-		_settings.PreferredNotificationHour = _hourCombo.SelectedIndex >= 0 ? _hourCombo.SelectedIndex : 10;
-		_settings.ScanIntervalDays = interval;
-		_settings.LowSpacePercent = lowPct;
-		_settings.SuddenDropGiB = dropGiB;
-		_settings.QuietHoursEnabled = (_quietHoursToggle.IsChecked == true);
+		_draftIntervalDays = interval;
+		_draftLowSpacePct = lowPct;
+		_draftSuddenDropGiB = dropGiB;
 
 		if (_prefErrorText != null)
 			_prefErrorText.Visibility = Visibility.Collapsed;
 		return true;
+	}
+
+	private void CommitOnboardingOnFinish()
+	{
+		if (IsEffectivelyDemo)
+			return;
+
+		string blockReason;
+		if (!AppExecutionContext.GuardProductionOperation("complete onboarding setup", out blockReason))
+			return;
+
+		if (_hasPrefDraft)
+		{
+			_settings.ScheduledMonitoringEnabled = _draftScheduled;
+			_settings.PreferredNotificationHour = _draftHour;
+			if (_draftIntervalDays >= 1 && _draftIntervalDays <= 90)
+				_settings.ScanIntervalDays = _draftIntervalDays;
+			if (_draftLowSpacePct >= 1 && _draftLowSpacePct <= 50)
+				_settings.LowSpacePercent = _draftLowSpacePct;
+			if (_draftSuddenDropGiB >= 0.5 && _draftSuddenDropGiB <= 500.0)
+				_settings.SuddenDropGiB = _draftSuddenDropGiB;
+			_settings.QuietHoursEnabled = _draftQuietHours;
+		}
+
+		if (_selectedDrivesCache.Count > 0)
+		{
+			try
+			{
+				AppServices.SaveMonitoredDrives(_selectedDrivesCache);
+			}
+			catch
+			{
+				// Caller proceeds into the dashboard cleanly even if the drive list file is read-only.
+			}
+		}
 	}
 
 	private void ShowPrefError(string msg)
@@ -970,6 +1069,7 @@ internal sealed class OnboardingView : Grid
 
 	private void RaiseCompleted(bool startFirstScan)
 	{
+		CommitOnboardingOnFinish();
 		Action<bool> h = Completed;
 		if (h != null)
 			h(startFirstScan);
@@ -984,6 +1084,7 @@ internal sealed class OnboardingView : Grid
 
 	private void RaiseStartTour()
 	{
+		CommitOnboardingOnFinish();
 		Action h = StartTourRequested;
 		if (h != null)
 			h();

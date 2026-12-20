@@ -33,10 +33,12 @@ internal sealed class DeveloperStorageView : Grid
 	private ReportDataset _report;
 	private List<ReportFolderRow> _devRows = new List<ReportFolderRow>();
 	private ReportFolderRow _selectedRow;
+	private bool _isDemoMode;
 	private readonly Dictionary<string, bool> _expandedState = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
 	internal event Action<string> AnalyzeFolderRequested;
 	internal event Action<string> NavigateRequested;
+	internal event Action<string, string> ToastRequested;
 
 	internal DeveloperStorageView()
 	{
@@ -110,6 +112,36 @@ internal sealed class DeveloperStorageView : Grid
 		RenderGroups();
 	}
 
+	private bool IsSampleActive()
+	{
+		return _isDemoMode || AppExecutionContext.IsSampleMode;
+	}
+
+	private bool GuardSampleMode(string operationName)
+	{
+		if (!IsSampleActive())
+			return true;
+
+		string reason;
+		if (AppExecutionContext.IsSampleMode)
+		{
+			AppExecutionContext.GuardProductionOperation(operationName, out reason);
+		}
+		else
+		{
+			reason = "Blocked in sample data mode: " + (operationName ?? "this action") + " cannot access real drives or files.";
+		}
+		Action<string, string> h = ToastRequested;
+		if (h != null)
+			h(reason, "info");
+		return false;
+	}
+
+	internal void SetDemoMode(bool isDemo)
+	{
+		_isDemoMode = isDemo;
+	}
+
 	internal void FocusSearch()
 	{
 		_searchBox.Focus();
@@ -155,6 +187,8 @@ internal sealed class DeveloperStorageView : Grid
 
 	private void OnAnalyzeFolderClicked(object sender, RoutedEventArgs e)
 	{
+		if (!GuardSampleMode("browse folders"))
+			return;
 		using (System.Windows.Forms.FolderBrowserDialog dlg = new System.Windows.Forms.FolderBrowserDialog())
 		{
 			dlg.Description = "Choose a developer folder to analyze in Storage Explorer";
@@ -548,7 +582,12 @@ internal sealed class DeveloperStorageView : Grid
 		copyBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
 		actions.Children.Add(copyBtn);
 
-		Button revealBtn = UiKit.MakeSecondaryButton("Reveal in Explorer", "external-link", delegate { AppServices.RevealInExplorer(row.Path); });
+		Button revealBtn = UiKit.MakeSecondaryButton("Reveal in Explorer", "external-link", delegate
+		{
+			if (!GuardSampleMode("open File Explorer"))
+				return;
+			AppServices.RevealInExplorer(row.Path);
+		});
 		revealBtn.Margin = new Thickness(0, 0, 0, 8);
 		revealBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
 		actions.Children.Add(revealBtn);

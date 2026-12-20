@@ -13,7 +13,7 @@ internal sealed class AppTitleBar : Border
 {
 	private readonly Button _maxBtn;
 	private readonly TextBlock _bellDot;
-	private readonly Border _searchBtn;
+	private readonly Button _searchBtn;
 	private readonly Window _window;
 
 	internal event Action SearchRequested;
@@ -54,20 +54,38 @@ internal sealed class AppTitleBar : Border
 		Grid.SetColumn(brand, 0);
 		grid.Children.Add(brand);
 
-		// Center: Global Search Trigger (Ctrl+K)
-		_searchBtn = new Border();
+		// Center: Global Search Trigger (Ctrl+K) — real keyboard-focusable Button for full accessibility!
+		_searchBtn = new Button();
 		_searchBtn.Height = 34;
 		_searchBtn.Width = 340;
 		_searchBtn.HorizontalAlignment = HorizontalAlignment.Center;
 		_searchBtn.VerticalAlignment = VerticalAlignment.Center;
-		_searchBtn.CornerRadius = new CornerRadius(10);
+		_searchBtn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
 		_searchBtn.BorderThickness = new Thickness(1);
 		_searchBtn.Cursor = Cursors.Hand;
 		_searchBtn.SetResourceReference(BackgroundProperty, "SurfaceSecondaryBrush");
 		_searchBtn.SetResourceReference(BorderBrushProperty, "BorderSubtleBrush");
+		_searchBtn.FocusVisualStyle = (Style)Application.Current.Resources["SwFocusVisual"];
 		WindowChrome.SetIsHitTestVisibleInChrome(_searchBtn, true);
 		AutomationProperties.SetName(_searchBtn, "Search folders, settings, and help (Ctrl+K)");
 		_searchBtn.ToolTip = "Search folders, settings, and help (Ctrl+K)";
+
+		ControlTemplate searchTmpl = new ControlTemplate(typeof(Button));
+		FrameworkElementFactory sbd = new FrameworkElementFactory(typeof(Border));
+		sbd.Name = "sbd";
+		sbd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+		sbd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
+		sbd.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
+		sbd.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+		FrameworkElementFactory scp = new FrameworkElementFactory(typeof(ContentPresenter));
+		scp.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		scp.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
+		sbd.AppendChild(scp);
+		searchTmpl.VisualTree = sbd;
+		Trigger sHover = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
+		sHover.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("HoverBrush"), "sbd"));
+		searchTmpl.Triggers.Add(sHover);
+		_searchBtn.Template = searchTmpl;
 
 		Grid sg = new Grid();
 		sg.Margin = new Thickness(12, 0, 10, 0);
@@ -106,10 +124,8 @@ internal sealed class AppTitleBar : Border
 		Grid.SetColumn(kbd, 2);
 		sg.Children.Add(kbd);
 
-		_searchBtn.Child = sg;
-		_searchBtn.MouseEnter += delegate { _searchBtn.SetResourceReference(BackgroundProperty, "HoverBrush"); };
-		_searchBtn.MouseLeave += delegate { _searchBtn.SetResourceReference(BackgroundProperty, "SurfaceSecondaryBrush"); };
-		_searchBtn.MouseLeftButtonUp += delegate
+		_searchBtn.Content = sg;
+		_searchBtn.Click += delegate
 		{
 			Action h = SearchRequested;
 			if (h != null) h();

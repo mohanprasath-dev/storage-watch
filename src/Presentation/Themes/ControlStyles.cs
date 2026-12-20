@@ -226,7 +226,6 @@ internal static class ControlStyles
 								</Trigger>
 								<Trigger Property=""IsFocused"" Value=""True"">
 									<Setter TargetName=""bd"" Property=""BorderBrush"" Value=""{DynamicResource FocusRingBrush}""/>
-									<Setter TargetName=""bd"" Property=""BorderThickness"" Value=""1.5""/>
 								</Trigger>
 								<Trigger Property=""IsEnabled"" Value=""False"">
 									<Setter TargetName=""bd"" Property=""Opacity"" Value=""0.5""/>
@@ -315,6 +314,7 @@ internal static class ControlStyles
 				<Setter Property=""Height"" Value=""36""/>
 				<Setter Property=""Padding"" Value=""12,0,28,0""/>
 				<Setter Property=""Cursor"" Value=""Hand""/>
+				<Setter Property=""FocusVisualStyle"" Value=""{StaticResource SwFocusVisual}""/>
 				<Setter Property=""Template"">
 					<Setter.Value>
 						<ControlTemplate TargetType=""ComboBox"">
@@ -334,6 +334,7 @@ internal static class ControlStyles
 										</ControlTemplate>
 									</ToggleButton.Template>
 								</ToggleButton>
+								<Border x:Name=""focusBorder"" IsHitTestVisible=""False"" CornerRadius=""10"" BorderBrush=""Transparent"" BorderThickness=""2""/>
 								<ContentPresenter x:Name=""ContentSite"" IsHitTestVisible=""False"" Content=""{TemplateBinding SelectionBoxItem}"" ContentTemplate=""{TemplateBinding SelectionBoxItemTemplate}"" Margin=""{TemplateBinding Padding}"" VerticalAlignment=""Center"" HorizontalAlignment=""Left""/>
 								<Popup x:Name=""Popup"" Placement=""Bottom"" IsOpen=""{TemplateBinding IsDropDownOpen}"" AllowsTransparency=""True"" Focusable=""False"" PopupAnimation=""Fade"">
 									<Border MinWidth=""{TemplateBinding ActualWidth}"" MaxHeight=""320"" Margin=""0,4,0,0"" Background=""{DynamicResource SurfaceElevatedBrush}"" BorderBrush=""{DynamicResource BorderSubtleBrush}"" BorderThickness=""1"" CornerRadius=""10"" Padding=""4"">
@@ -343,6 +344,11 @@ internal static class ControlStyles
 									</Border>
 								</Popup>
 							</Grid>
+							<ControlTemplate.Triggers>
+								<Trigger Property=""IsKeyboardFocusWithin"" Value=""True"">
+									<Setter TargetName=""focusBorder"" Property=""BorderBrush"" Value=""{DynamicResource FocusRingBrush}""/>
+								</Trigger>
+							</ControlTemplate.Triggers>
 						</ControlTemplate>
 					</Setter.Value>
 				</Setter>

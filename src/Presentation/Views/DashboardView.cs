@@ -40,12 +40,16 @@ internal sealed class DashboardView : Grid
 	private readonly TextBox _folderSearchBox;
 	private readonly SegmentedControl _sortControl;
 	private readonly StackPanel _foldersHost;
+	private readonly Border _folderInspectBar;
+	private readonly TextBlock _folderInspectTitle;
+	private readonly TextBlock _folderInspectDetail;
 	private readonly TextBlock _skippedNote;
 
 	private Settings _settings;
 	private List<DriveMetric> _drives = new List<DriveMetric>();
 	private ReportDataset _report;
 	private string _selectedDriveRoot = string.Empty;
+	private string _selectedFolderPath = string.Empty;
 	private bool _suppressDriveEvents;
 	private bool _isScanning;
 	private bool _isDemoMode;
@@ -349,14 +353,35 @@ internal sealed class DashboardView : Grid
 		SetColumn(_driveFilterCombo, 0);
 		filterRow.Children.Add(_driveFilterCombo);
 
+		Grid folderSearchHost = new Grid { Margin = new Thickness(0, 0, 10, 0) };
 		_folderSearchBox = new TextBox();
 		_folderSearchBox.Style = UiKit.FindStyle("SwTextBox");
 		_folderSearchBox.Height = 36;
-		_folderSearchBox.Margin = new Thickness(0, 0, 10, 0);
 		_folderSearchBox.ToolTip = "Filter largest folders by name or path (Ctrl+F)";
-		_folderSearchBox.TextChanged += delegate { RenderFolders(); };
-		SetColumn(_folderSearchBox, 1);
-		filterRow.Children.Add(_folderSearchBox);
+		System.Windows.Automation.AutomationProperties.SetName(_folderSearchBox, "Filter largest folders by name or path");
+
+		TextBlock folderPlaceholder = UiKit.MakeText("Filter folders...", 12.5, FontWeights.Regular, "TextMutedBrush");
+		folderPlaceholder.Margin = new Thickness(12, 0, 12, 0);
+		folderPlaceholder.VerticalAlignment = VerticalAlignment.Center;
+		folderPlaceholder.IsHitTestVisible = false;
+
+		_folderSearchBox.TextChanged += delegate
+		{
+			folderPlaceholder.Visibility = string.IsNullOrEmpty(_folderSearchBox.Text) && !_folderSearchBox.IsKeyboardFocused
+				? Visibility.Visible
+				: Visibility.Collapsed;
+			RenderFolders();
+		};
+		_folderSearchBox.GotKeyboardFocus += delegate { folderPlaceholder.Visibility = Visibility.Collapsed; };
+		_folderSearchBox.LostKeyboardFocus += delegate
+		{
+			folderPlaceholder.Visibility = string.IsNullOrEmpty(_folderSearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+		};
+
+		folderSearchHost.Children.Add(_folderSearchBox);
+		folderSearchHost.Children.Add(folderPlaceholder);
+		SetColumn(folderSearchHost, 1);
+		filterRow.Children.Add(folderSearchHost);
 
 		_sortControl = new SegmentedControl(new string[] { "Size", "Growth" });
 		_sortControl.SelectedIndex = 0;
@@ -398,6 +423,55 @@ internal sealed class DashboardView : Grid
 
 		_foldersHost = new StackPanel();
 		rightPane.Children.Add(_foldersHost);
+
+		_folderInspectBar = new Border();
+		_folderInspectBar.CornerRadius = DesignTokens.RadiusInput;
+		_folderInspectBar.Padding = new Thickness(12, 9, 12, 9);
+		_folderInspectBar.Margin = new Thickness(0, 10, 0, 0);
+		_folderInspectBar.BorderThickness = new Thickness(1);
+		_folderInspectBar.SetResourceReference(Border.BackgroundProperty, "SurfaceSecondaryBrush");
+		_folderInspectBar.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+		_folderInspectBar.Visibility = Visibility.Collapsed;
+
+		Grid insGrid = new Grid();
+		insGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		insGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+		StackPanel insText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+		_folderInspectTitle = UiKit.MakeText(string.Empty, 12.5, FontWeights.SemiBold, "TextPrimaryBrush");
+		_folderInspectTitle.TextTrimming = TextTrimming.CharacterEllipsis;
+		_folderInspectDetail = UiKit.MakeText(string.Empty, 11.5, FontWeights.Regular, "TextMutedBrush", true);
+		_folderInspectDetail.TextTrimming = TextTrimming.CharacterEllipsis;
+		insText.Children.Add(_folderInspectTitle);
+		insText.Children.Add(_folderInspectDetail);
+		SetColumn(insText, 0);
+		insGrid.Children.Add(insText);
+
+		StackPanel insBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+		Button exploreSelBtn = UiKit.MakeGhostButton("Explore inside", "search", delegate
+		{
+			if (!string.IsNullOrEmpty(_selectedFolderPath))
+			{
+				Action<string> h = AnalyzeFolderRequested;
+				if (h != null) h(_selectedFolderPath);
+			}
+		});
+		exploreSelBtn.Height = 28;
+		insBtns.Children.Add(exploreSelBtn);
+		Button closeInsBtn = UiKit.MakeIconButton("x", "Clear folder selection", delegate
+		{
+			_selectedFolderPath = string.Empty;
+			_folderInspectBar.Visibility = Visibility.Collapsed;
+			RenderFolders();
+		});
+		closeInsBtn.Width = 26;
+		closeInsBtn.Height = 26;
+		closeInsBtn.Margin = new Thickness(4, 0, 0, 0);
+		insBtns.Children.Add(closeInsBtn);
+		SetColumn(insBtns, 1);
+		insGrid.Children.Add(insBtns);
+		_folderInspectBar.Child = insGrid;
+		rightPane.Children.Add(_folderInspectBar);
 
 		_skippedNote = UiKit.MakeText(string.Empty, 11.5, FontWeights.Regular, "TextMutedBrush");
 		_skippedNote.Margin = new Thickness(0, 10, 0, 0);
@@ -511,6 +585,12 @@ internal sealed class DashboardView : Grid
 		_isDemoMode = isDemo;
 	}
 
+	internal void ClearScanSummary()
+	{
+		_scanSummaryDetail.Text = string.Empty;
+		_scanSummaryBanner.Visibility = Visibility.Collapsed;
+	}
+
 	internal void ShowScanSummary(int foldersAnalyzed, int skippedCount, long filesExamined)
 	{
 		_scanSummaryTitle.Text = "Scan complete";
@@ -528,6 +608,8 @@ internal sealed class DashboardView : Grid
 		_drives = drives != null ? drives.ToList() : new List<DriveMetric>();
 		_report = report;
 		_lastScanModeLabel = settings != null && settings.FastScanDefault ? "Fast scan (default)" : "Detailed scan";
+		_selectedFolderPath = string.Empty;
+		_folderInspectBar.Visibility = Visibility.Collapsed;
 
 		if (_subtitle != null)
 		{
@@ -620,6 +702,17 @@ internal sealed class DashboardView : Grid
 		else
 		{
 			_lowDriveAlert.Visibility = Visibility.Collapsed;
+		}
+
+		if (_drives.Count == 0)
+		{
+			_drivesHost.Children.Add(UiKit.MakeEmptyState(
+				"hard-drive",
+				"No drives to display",
+				"Run a scan or check monitored drives in Settings to see drive capacity here.",
+				null,
+				null));
+			return;
 		}
 
 		for (int i = 0; i < _drives.Count; i++)
@@ -845,7 +938,7 @@ internal sealed class DashboardView : Grid
 
 		bool byGrowth = _sortControl.SelectedIndex == 1;
 		List<ReportFolderRow> items = (byGrowth
-			? query.OrderByDescending(r => r.DeltaBytes).ThenByDescending(r => r.SizeBytes)
+			? query.OrderByDescending(r => r.HasPrevious).ThenByDescending(r => r.DeltaBytes).ThenByDescending(r => r.SizeBytes)
 			: query.OrderByDescending(r => r.SizeBytes))
 			.Take(10)
 			.ToList();
@@ -864,12 +957,17 @@ internal sealed class DashboardView : Grid
 		for (int i = 0; i < items.Count; i++)
 		{
 			ReportFolderRow r = items[i];
+			bool isSelected = !string.IsNullOrEmpty(_selectedFolderPath) &&
+				string.Equals(_selectedFolderPath, r.Path, StringComparison.OrdinalIgnoreCase);
 			Border row = new Border();
 			row.Height = 52;
 			row.Padding = new Thickness(8, 0, 8, 0);
 			row.BorderThickness = new Thickness(0, 0, 0, i == items.Count - 1 ? 0 : 1);
 			row.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
-			row.Background = Brushes.Transparent;
+			if (isSelected)
+				row.SetResourceReference(Border.BackgroundProperty, "SelectedBrush");
+			else
+				row.Background = Brushes.Transparent;
 			row.Cursor = Cursors.Hand;
 
 			Grid g = new Grid();
@@ -927,14 +1025,34 @@ internal sealed class DashboardView : Grid
 			g.Children.Add(acts);
 
 			row.Child = g;
-			row.MouseEnter += delegate { row.SetResourceReference(Border.BackgroundProperty, "HoverBrush"); };
-			row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
+			ReportFolderRow capturedRow = r;
+			row.MouseEnter += delegate
+			{
+				if (!string.Equals(_selectedFolderPath, p, StringComparison.OrdinalIgnoreCase))
+					row.SetResourceReference(Border.BackgroundProperty, "HoverBrush");
+			};
+			row.MouseLeave += delegate
+			{
+				if (string.Equals(_selectedFolderPath, p, StringComparison.OrdinalIgnoreCase))
+					row.SetResourceReference(Border.BackgroundProperty, "SelectedBrush");
+				else
+					row.Background = Brushes.Transparent;
+			};
 			row.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
 			{
 				if (e.ClickCount == 2)
 				{
 					Action<string> h = AnalyzeFolderRequested;
 					if (h != null) h(p);
+				}
+				else
+				{
+					_selectedFolderPath = p;
+					string deltaPart = capturedRow.HasPrevious ? (" · Change: " + AppServices.FormatSignedBytes(capturedRow.DeltaBytes)) : string.Empty;
+					_folderInspectTitle.Text = capturedRow.Name + " · " + Analysis.Format(capturedRow.SizeBytes) + deltaPart;
+					_folderInspectDetail.Text = capturedRow.Path + "  (double-click to explore inside)";
+					_folderInspectBar.Visibility = Visibility.Visible;
+					RenderFolders();
 				}
 			};
 			_foldersHost.Children.Add(row);

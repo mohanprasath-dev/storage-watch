@@ -259,6 +259,7 @@ internal sealed class GlobalSearchOverlay : Grid
 			g.Children.Add(cat);
 
 			row.Child = g;
+			AutomationProperties.SetName(row, (item.Category ?? "") + ": " + (item.Title ?? "") + (string.IsNullOrEmpty(item.Subtitle) ? "" : ". " + item.Subtitle));
 			row.MouseEnter += delegate { if (_selectedIndex != idx) row.SetResourceReference(BackgroundProperty, "HoverBrush"); };
 			row.MouseLeave += delegate { if (_selectedIndex != idx) row.Background = Brushes.Transparent; };
 			row.MouseLeftButtonUp += delegate
@@ -267,6 +268,8 @@ internal sealed class GlobalSearchOverlay : Grid
 				if (item.Execute != null) item.Execute();
 			};
 			_resultsHost.Children.Add(row);
+			if (idx == _selectedIndex)
+				row.BringIntoView();
 		}
 	}
 }

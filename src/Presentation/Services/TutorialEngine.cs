@@ -43,7 +43,7 @@ internal static class TutorialCatalog
 		{
 			Id = MainTourId,
 			Title = "Storage Watch guided tour",
-			Description = "A quick 10-step walkthrough covering your drives, scans, growth history, developer storage, safe cleanup, and settings.",
+			Description = "A quick 10-step walkthrough covering your drives, scans, storage trends, developer files, safe cleanup, and settings.",
 			EstimatedTime = "2 min",
 			IconName = "compass"
 		};
@@ -123,9 +123,9 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-dev-dups",
-			Title = "Check caches and duplicates",
-			Description = "Review developer build caches here, or open Duplicate files to find identical copies without double-counting hard links.",
-			TargetPage = "Developer",
+			Title = "Check duplicates and developer files",
+			Description = "Review Find duplicates here to spot identical copies without double-counting hard links, or open Developer files to inspect build outputs and caches.",
+			TargetPage = "Duplicates",
 			TargetKey = "nav.duplicates",
 			ActionHint = "Protected virtual disks and databases stay clearly marked.",
 			OptionalActionLabel = "",
@@ -232,7 +232,7 @@ internal static class TutorialCatalog
 		{
 			Id = "lf-1",
 			Title = "Start with top folders",
-			Description = "Overview highlights the largest folders from your latest scan for quick wins.",
+			Description = "Dashboard highlights the largest folders from your latest scan for quick wins.",
 			TargetPage = "Overview",
 			TargetKey = "dashboard.folders",
 			ActionHint = "",
@@ -252,11 +252,11 @@ internal static class TutorialCatalog
 		});
 		tours.Add(largeFiles);
 
-		// 3. Understand developer storage
+		// 3. Understand developer files
 		TutorialDefinition devStorage = new TutorialDefinition
 		{
 			Id = "dev-storage",
-			Title = "Understand developer storage",
+			Title = "Understand developer files",
 			Description = "Tell regenerable build outputs apart from shared caches and protected virtual disks.",
 			EstimatedTime = "1 min",
 			IconName = "code-2"
@@ -297,7 +297,7 @@ internal static class TutorialCatalog
 		duplicates.Steps.Add(new TutorialStep
 		{
 			Id = "dup-1",
-			Title = "Open Duplicate files",
+			Title = "Open Find duplicates",
 			Description = "Files are grouped by size first, then verified by content hash to keep checks fast.",
 			TargetPage = "Duplicates",
 			TargetKey = "nav.duplicates",
@@ -366,8 +366,8 @@ internal static class TutorialCatalog
 			Title = "Adjust checks and alerts",
 			Description = "Choose when daily free-space checks run, tune warning levels, mute quiet hours, or exclude slow folders.",
 			TargetPage = "Settings",
-			TargetKey = "settings.appearance",
-			ActionHint = "Turn off Scheduled Monitoring anytime for manual-only scans.",
+			TargetKey = "settings.monitoring",
+			ActionHint = "Disable the scheduled task anytime in Settings → Monitoring for manual-only scans.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
@@ -386,7 +386,7 @@ internal static class TutorialCatalog
 		{
 			Id = "sn-1",
 			Title = "Read your growth chart",
-			Description = "Analytics plots local free-space history so steady growth and sudden drops stand out clearly.",
+			Description = "Storage trends plots local free-space history so steady growth and sudden drops stand out clearly.",
 			TargetPage = "Analytics",
 			TargetKey = "analytics.chart",
 			ActionHint = "All trend history stays inside your local Reports folder.",
@@ -430,7 +430,7 @@ internal static class TutorialCatalog
 		{
 			Id = "cz-2",
 			Title = "Find help anytime",
-			Description = "Press F1 on any screen to open relevant offline articles, glossary terms, and keyboard shortcuts.",
+			Description = "Press F1 on any screen to open Help & tutorials with offline guides, glossary terms, and keyboard shortcuts.",
 			TargetPage = "Help",
 			TargetKey = "nav.help",
 			ActionHint = "Press Ctrl+B anytime to expand or collapse the sidebar.",

@@ -8,7 +8,7 @@ using System.Windows.Input;
 
 // Offline Help Center, Glossary & Interactive Tours hub for Storage Watch v3.0.
 // Serves all bundled articles with everyday search synonyms, 10-step main tour + 8 contextual
-// task-based tours, 12-term storage glossary, keyboard shortcuts, privacy commitments, and notices.
+// task-based tours, 13-term storage glossary, keyboard shortcuts, privacy commitments, and notices.
 internal sealed class HelpView : Grid
 {
 	private const string RepoUrl = "https://github.com/mohanprasath-dev/storage-watch";
@@ -856,7 +856,7 @@ internal sealed class HelpView : Grid
 			root.Children.Add(UiKit.MakeEmptyState(
 				"book-open",
 				"No matching glossary terms",
-				"Clear your search to see all 12 storage terms.",
+				"Clear your search to see all " + _allGlossary.Count.ToString() + " storage terms.",
 				"Clear search",
 				delegate { _searchBox.Text = string.Empty; }));
 			return root;
@@ -1109,7 +1109,7 @@ internal sealed class HelpView : Grid
 		StackPanel nameRow = new StackPanel();
 		nameRow.Orientation = Orientation.Horizontal;
 		nameRow.Children.Add(UiKit.MakeText("Storage Watch", 18, FontWeights.SemiBold, "TextPrimaryBrush", false));
-		Border vBadge = UiKit.MakeStatusBadge("v3.0.0", "blue");
+		Border vBadge = UiKit.MakeStatusBadge("v" + HelpContent.GetDisplayVersion(), "blue");
 		vBadge.Margin = new Thickness(10, 0, 0, 0);
 		nameRow.Children.Add(vBadge);
 		Border mitBadge = UiKit.MakeStatusBadge("MIT License", "neutral");
