@@ -2,6 +2,29 @@
 
 All notable changes to Storage Watch are documented in this file.
 
+## [3.0.0-rc.2] — Unreleased
+
+### Added
+- **6-step Guided Storage Recovery Wizard (`Help me free up space`)**: Location → Focus → Indeterminate Scan → Explained Grouped Findings (no double-counting) → Item Review → Confirmation & Measured Results.
+- **Isolated Sample Data Mode (`Try with sample data`)**: Pure in-memory realistic environment (`C:\Sample\...` / `D:\Sample\...`) with prominent banner; blocks real cleanup, Explorer launches, settings writes, and scheduler changes.
+- **Action-oriented Dashboard:** Clickable KPI cards, evidence-backed **What needs attention** recommendation strip, compact Quick Actions, split **Scan now** options menu, and post-scan completion summary banner.
+- **In-app Allowed Project Folders manager** in Review cleanup (`cleanup-roots.txt`) with strict validation blocking drive roots, UserProfile, and OS directories.
+- **Explicit eligibility reasons** on every ineligible cleanup item (never unexplained disabled actions).
+- **12-term Storage Measurement Glossary**, everyday help search synonyms (`disk full`, `remove junk`, `free space`, `slow scan`, `turn off notifications`), direct article actions, and contextual `F1` topic routing.
+- **Scheduler compatibility (`schedule.ps1` + `SchedulerService.cs`):** Discovers and reuses existing legacy tasks (such as `Storage Watch - C and D`), preserves trigger time and enabled state, prevents duplicate SID-based tasks, and adds `Status` / `Preview` modes.
+- **Assembly version metadata** (`3.0.0.0` / `3.0.0-rc.2`).
+- **47 new RC.2 automated checks** (total **281 passing**).
+
+### Fixed
+- Aggregate **Available space** card no longer claims `Low space` overall when only one individual drive is low (now shows `39.4% free across 2 drives · 1 needs attention`).
+- Navigation rail now defaults to **expanded (`224px`)** with plain-language groups (`OVERVIEW`, `ANALYZE`, `MANAGE`, `PREFERENCES`) for first-time discoverability.
+- Fixed tutorial spotlight cutout calculation (`TutorialEngine.cs`) so dimmed scrim cutouts frame live controls reliably without covering them.
+- Upgraded `scripts/upgrade-local.ps1` to perform manifest-driven staged deployment of EXE, fonts, brand icons, scripts, licenses, and docs with SHA-256 verification, full backup, and automatic rollback on failure.
+- Adjusted Dashboard KPI grid breakpoint (`< 1100px` → 2×2) to prevent truncation at `1024×640`.
+
+### Removed
+- Removed 5 superseded WinForms UI source files (`src/Watch.cs`, `src/Inspector.cs`, `src/SettingsDialog.cs`, `src/Treemap.cs`, `src/TrendChart.cs`), preserved in the `v2.0.0` tag and Git history.
+
 ## [3.0.0-rc.1] — Unreleased
 
 ### Added

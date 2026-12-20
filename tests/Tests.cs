@@ -40,6 +40,7 @@ internal static class Tests
             AnalysisTests.Run(root);
             FeatureTests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchFeatureTests-" + Guid.NewGuid().ToString("N")));
             V3Tests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchV3Tests-" + Guid.NewGuid().ToString("N")));
+            Rc2Tests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchRc2Tests-" + Guid.NewGuid().ToString("N")));
             using (Scan.output = new StreamWriter(new MemoryStream()))
             {
                 long latest;
