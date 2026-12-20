@@ -9,8 +9,9 @@ $files = (Get-ChildItem src -Filter '*.cs').FullName
 & $compiler /nologo /warnaserror /optimize+ /target:winexe /reference:Microsoft.VisualBasic.dll /out:bin\StorageWatch.exe $files
 if ($LASTEXITCODE) { throw 'Compilation failed.' }
 if ($Test) {
-    & $compiler /nologo /warnaserror /main:Tests /reference:Microsoft.VisualBasic.dll /out:bin\Tests.exe $files tests\Tests.cs
+    & $compiler /nologo /warnaserror /main:Tests /reference:Microsoft.VisualBasic.dll /out:bin\Tests.exe $files tests\Tests.cs tests\AnalysisTests.cs tests\FeatureTests.cs
     if ($LASTEXITCODE) { throw 'Test compilation failed.' }
     & .\bin\Tests.exe
     if ($LASTEXITCODE) { throw 'Tests failed.' }
 }
+

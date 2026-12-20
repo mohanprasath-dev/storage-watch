@@ -37,6 +37,8 @@ internal static class Tests
             Check(!Policy.Eligible(modules, "Node", new[]{root.Substring(0, root.Length - 1)}), "root boundary");
             Check(!Policy.Eligible(modules, "Rust", new[]{root}), "match directory kind");
             Check(Policy.Eligible(modules, "Node", new[]{root}), "explicit project root");
+            AnalysisTests.Run(root);
+            FeatureTests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchFeatureTests-" + Guid.NewGuid().ToString("N")));
             using (Scan.output = new StreamWriter(new MemoryStream()))
             {
                 long latest;
@@ -54,3 +56,4 @@ internal static class Tests
         }
     }
 }
+

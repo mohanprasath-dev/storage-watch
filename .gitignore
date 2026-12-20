@@ -1,5 +1,6 @@
 # Build products
 bin/
+dist/
 obj/
 .vs/
 .idea/
@@ -14,6 +15,7 @@ TestResults/
 # Private reports and machine settings
 *.tsv
 *.tsv.*
+*.ini
 *.log
 status.txt
 notice.txt

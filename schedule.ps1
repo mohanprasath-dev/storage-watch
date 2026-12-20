@@ -11,7 +11,11 @@ if ($Mode -eq 'Disable') {
     Disable-ScheduledTask -TaskName $name
     return
 }
-$exe = (Resolve-Path -LiteralPath "$PSScriptRoot\bin\StorageWatch.exe").Path
+$path = Join-Path $PSScriptRoot 'bin\StorageWatch.exe'
+if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
+    $path = Join-Path $PSScriptRoot 'StorageWatch.exe'
+}
+$exe = (Resolve-Path -LiteralPath $path).Path
 $action = New-ScheduledTaskAction -Execute $exe -Argument '/check'
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
