@@ -41,12 +41,21 @@ internal static class DevIntel
         ".ldf"
     };
 
-    private static readonly string[] VirtualDiskExtensions = new string[]
-    {
-        ".vhdx",
-        ".vdi",
-        ".vmdk"
-    };
+	private static readonly string[] VirtualDiskExtensions = new string[]
+	{
+		".vhdx",
+		".vdi",
+		".vmdk"
+	};
+
+	private static readonly string[] DatabaseExtensions = new string[]
+	{
+		".sqlite",
+		".sqlite3",
+		".db",
+		".mdf",
+		".ldf"
+	};
 
     private static readonly string[] DotNetProjectPatterns = new string[]
     {
@@ -127,54 +136,67 @@ internal static class DevIntel
                 string.Empty);
         }
 
-        // 2. Containers & Virtualization (checked before generic VHDX check to provide accurate guidance).
-        ArtifactInfo containerInfo = ClassifyContainersAndVirtualization(fullPath, name, normalizedFull);
-        if (containerInfo != null)
-            return containerInfo;
+		// 2. Containers & Virtualization (checked before generic VHDX check to provide accurate guidance).
+		ArtifactInfo containerInfo = ClassifyContainersAndVirtualization(fullPath, name, normalizedFull);
+		if (containerInfo != null)
+			return containerInfo;
 
-        // 3. JavaScript / TypeScript
-        ArtifactInfo jsInfo = ClassifyJavaScript(fullPath, name, parentPath, parentName, normalizedFull, normalizedParent);
-        if (jsInfo != null)
-            return jsInfo;
+		// 3. Any folder directly holding virtual disk images or database files is protected before artifact matching.
+		if (!string.IsNullOrEmpty(fullPath))
+		{
+			if (ContainsFileWithExtension(fullPath, VirtualDiskExtensions))
+			{
+				return CreateProtected(
+					"Containers / WSL",
+					"VirtualDisk",
+					"This folder directly contains virtual disk image files (*.vhdx, *.vdi, or *.vmdk).",
+					"WSL, Docker, Hyper-V, or a virtual machine manager",
+					"Deleting virtual disk files permanently destroys container layers, Linux distributions, or VM state.",
+					"Manage through the owning tool (for example: wsl --manage <Distro> --set-sparse true, or Hyper-V Manager).");
+			}
+			if (ContainsFileWithExtension(fullPath, DatabaseExtensions))
+			{
+				return CreateProtected(
+					"System / Data",
+					"Database",
+					"This folder directly contains database files (*.sqlite, *.sqlite3, *.db, *.mdf, or *.ldf).",
+					"Database engine or local application",
+					"Deleting database files can permanently corrupt or destroy application and user data.",
+					string.Empty);
+			}
+		}
 
-        // 4. Python
-        ArtifactInfo pyInfo = ClassifyPython(fullPath, name, parentPath, parentName, normalizedFull, normalizedParent);
-        if (pyInfo != null)
-            return pyInfo;
+		// 4. JavaScript / TypeScript
+		ArtifactInfo jsInfo = ClassifyJavaScript(fullPath, name, parentPath, parentName, normalizedFull, normalizedParent);
+		if (jsInfo != null)
+			return jsInfo;
 
-        // 5. Rust
-        ArtifactInfo rustInfo = ClassifyRust(fullPath, name, parentPath, parentName, normalizedFull);
-        if (rustInfo != null)
-            return rustInfo;
+		// 5. Python
+		ArtifactInfo pyInfo = ClassifyPython(fullPath, name, parentPath, parentName, normalizedFull, normalizedParent);
+		if (pyInfo != null)
+			return pyInfo;
 
-        // 6. Java / Android
-        ArtifactInfo javaInfo = ClassifyJavaAndAndroid(fullPath, name, parentPath, parentName, normalizedFull);
-        if (javaInfo != null)
-            return javaInfo;
+		// 6. Rust
+		ArtifactInfo rustInfo = ClassifyRust(fullPath, name, parentPath, parentName, normalizedFull);
+		if (rustInfo != null)
+			return rustInfo;
 
-        // 7. .NET
-        ArtifactInfo dotNetInfo = ClassifyDotNet(fullPath, name, parentPath, parentName, normalizedFull);
-        if (dotNetInfo != null)
-            return dotNetInfo;
+		// 7. Java / Android
+		ArtifactInfo javaInfo = ClassifyJavaAndAndroid(fullPath, name, parentPath, parentName, normalizedFull);
+		if (javaInfo != null)
+			return javaInfo;
 
-        // 8. IDE / Editor
-        ArtifactInfo ideInfo = ClassifyIde(fullPath, name, parentPath, parentName);
-        if (ideInfo != null)
-            return ideInfo;
+		// 8. .NET
+		ArtifactInfo dotNetInfo = ClassifyDotNet(fullPath, name, parentPath, parentName, normalizedFull);
+		if (dotNetInfo != null)
+			return dotNetInfo;
 
-        // 9. Any remaining folder that directly holds virtual disk images is protected.
-        if (!string.IsNullOrEmpty(fullPath) && ContainsFileWithExtension(fullPath, VirtualDiskExtensions))
-        {
-            return CreateProtected(
-                "Containers / WSL",
-                "VirtualDisk",
-                "This folder directly contains virtual disk image files (*.vhdx, *.vdi, or *.vmdk).",
-                "WSL, Docker, Hyper-V, or a virtual machine manager",
-                "Deleting virtual disk files permanently destroys container layers, Linux distributions, or VM state.",
-                "Manage through the owning tool (for example: wsl --manage <Distro> --set-sparse true, or Hyper-V Manager).");
-        }
+		// 9. IDE / Editor
+		ArtifactInfo ideInfo = ClassifyIde(fullPath, name, parentPath, parentName);
+		if (ideInfo != null)
+			return ideInfo;
 
-        return CreateUnknown();
+		return CreateUnknown();
     }
 
     private static ArtifactInfo ClassifyContainersAndVirtualization(string fullPath, string name, string normalizedFull)
@@ -300,7 +322,7 @@ internal static class DevIntel
                 Ecosystem = "JavaScript / TypeScript",
                 Kind = "Nuxt",
                 Classification = ArtifactClass.Regenerable,
-                AutoCleanupEligible = true,
+				AutoCleanupEligible = false,
                 RequiresInternetToRestore = false,
                 SharedAcrossProjects = false,
                 WhyExists = "Generated Nuxt runtime artifacts, types, and dev/build cache.",
@@ -317,7 +339,7 @@ internal static class DevIntel
                 Ecosystem = "JavaScript / TypeScript",
                 Kind = "Turbo",
                 Classification = ArtifactClass.Regenerable,
-                AutoCleanupEligible = true,
+				AutoCleanupEligible = false,
                 RequiresInternetToRestore = false,
                 SharedAcrossProjects = false,
                 WhyExists = "Local Turborepo task output cache for speeding up monorepo builds.",
@@ -334,7 +356,7 @@ internal static class DevIntel
                 Ecosystem = "JavaScript / TypeScript",
                 Kind = "Vite",
                 Classification = ArtifactClass.Regenerable,
-                AutoCleanupEligible = true,
+				AutoCleanupEligible = false,
                 RequiresInternetToRestore = false,
                 SharedAcrossProjects = false,
                 WhyExists = "Pre-bundled dependency cache created by Vite to speed up local development.",
@@ -467,7 +489,7 @@ internal static class DevIntel
                 Ecosystem = "Python",
                 Kind = "Python",
                 Classification = ArtifactClass.Regenerable,
-                AutoCleanupEligible = true,
+				AutoCleanupEligible = false,
                 RequiresInternetToRestore = false,
                 SharedAcrossProjects = false,
                 WhyExists = "Compiled Python bytecode (*.pyc) cached to speed up module imports.",
@@ -490,7 +512,7 @@ internal static class DevIntel
                 Ecosystem = "Python",
                 Kind = "Python",
                 Classification = ArtifactClass.Regenerable,
-                AutoCleanupEligible = true,
+				AutoCleanupEligible = false,
                 RequiresInternetToRestore = false,
                 SharedAcrossProjects = false,
                 WhyExists = "Stores pytest last-failed and stepwise test state between test runs.",

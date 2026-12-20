@@ -88,7 +88,7 @@ internal static class Policy
             return false;
         foreach (string part in path.Substring(3).Split('\\'))
         {
-            if (part.Length == 0 || part.EndsWith(".") || part.EndsWith(" "))
+            if (part.Length == 0 || part == "." || part == ".." || part.EndsWith(".") || part.EndsWith(" "))
                 return false;
             int dot = part.IndexOf('.');
             string stem = (dot >= 0 ? part.Substring(0, dot) : part).TrimEnd(' ');
@@ -156,8 +156,9 @@ internal static class Policy
     {
         try
         {
-            if (!Local(path) || !roots.Any(r => Local(r) && Inside(path, r)))
+            if (roots == null || !Local(path) || !roots.Any(r => Local(r) && Inside(path, r)))
                 return false;
+            path = Path.GetFullPath(path);
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (userProfile.Length > 0 && path.TrimEnd('\\').Equals(userProfile.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                 return false;
@@ -178,10 +179,10 @@ internal static class Policy
                           : kind == "Rust"    ? "target"
                           : kind == "Next.js" ? ".next"
                                               : null;
-            if (d.Name != name)
+            if (!string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase))
                 return false;
             for (var p = d; p != null; p = p.Parent)
-                if (!p.Exists || (p.Attributes & FileAttributes.ReparsePoint) != 0)
+                if (!p.Exists || (p.Attributes & FileAttributes.ReparsePoint) != 0 || IsCloudPlaceholder((uint)p.Attributes))
                     return false;
             return File.Exists(Path.Combine(d.Parent.FullName, kind == "Rust" ? "Cargo.toml" : "package.json"));
         }

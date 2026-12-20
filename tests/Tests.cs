@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Windows.Input;
 
 internal static class Tests
 {
@@ -11,6 +12,14 @@ internal static class Tests
 
     static void Main()
     {
+        const ModifierKeys ctrl = ModifierKeys.Control;
+        Check(ZoomHost.Step(Key.OemPlus, ctrl | ModifierKeys.Shift) == 10, "Ctrl plus");
+        Check(ZoomHost.Step(Key.OemPlus, ctrl) == 10, "Ctrl equals key");
+        Check(ZoomHost.Step(Key.OemMinus, ctrl) == -10, "Ctrl minus");
+        Check(ZoomHost.Step(Key.Add, ctrl) == 10 && ZoomHost.Step(Key.Subtract, ctrl) == -10, "Numeric keypad zoom");
+        Check(ZoomHost.Step(Key.OemPlus, ModifierKeys.None) == 0 && ZoomHost.Step(Key.OemMinus, ctrl | ModifierKeys.Alt) == 0, "Ignore plain typing and AltGr");
+        Check(ZoomHost.Step(Key.D0, ctrl) == 0, "No additional zoom keys");
+        Check(ZoomHost.Clamp(70) == 80 && ZoomHost.Clamp(160) == 150 && ZoomHost.Clamp(100) == 100, "Zoom bounds");
         int actions = 0;
         Action record = () => actions++;
         Policy.Request(() => false, () => { throw new Exception("Unexpected prompt"); }, record);
@@ -39,6 +48,9 @@ internal static class Tests
             Check(Policy.Eligible(modules, "Node", new[]{root}), "explicit project root");
             AnalysisTests.Run(root);
             FeatureTests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchFeatureTests-" + Guid.NewGuid().ToString("N")));
+            V3Tests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchV3Tests-" + Guid.NewGuid().ToString("N")));
+            Rc2Tests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchRc2Tests-" + Guid.NewGuid().ToString("N")));
+            Rc3Tests.Run(Path.Combine(Path.GetTempPath(), "StorageWatchRc3Tests-" + Guid.NewGuid().ToString("N")));
             using (Scan.output = new StreamWriter(new MemoryStream()))
             {
                 long latest;

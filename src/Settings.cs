@@ -22,6 +22,21 @@ internal sealed class Settings
     private bool _fastScanDefault;
     private bool _enableTrayIcon;
     private List<string> _excludedPaths = new List<string>();
+    // v3.0 presentation, onboarding, and tutorial preferences (backward-compatible with v2.0 settings.ini)
+    private string _themeMode = "System"; // System | Light | Dark
+    private bool _sidebarExpanded = true; // Expanded by default for first-time discoverability
+    private bool _onboardingCompleted;
+    private int _onboardingVersion;
+    private bool _tourCompleted;
+    private bool _upgradeWelcomeDismissed;
+    private bool _reducedMotion;
+    private string _defaultPage = "Overview";
+    private bool _minimizeToTray;
+    private bool _startWithWindows;
+    private string _selectedDrive = "";
+    private bool _scheduledMonitoringEnabled; // Opt-in by default; never assumes a scheduled task exists
+    private int _preferredNotificationHour = 10;
+    private List<string> _completedTutorials = new List<string>();
 
     internal int LowSpacePercent
     {
@@ -107,6 +122,116 @@ internal sealed class Settings
         set { _excludedPaths = SanitizePaths(value); }
     }
 
+    internal string ThemeMode
+    {
+        get { return _themeMode; }
+        set
+        {
+            string normalized = NormalizeThemeMode(value);
+            _themeMode = normalized;
+            if (normalized == "Dark") _darkMode = true;
+            else if (normalized == "Light") _darkMode = false;
+        }
+    }
+
+    internal bool SidebarExpanded
+    {
+        get { return _sidebarExpanded; }
+        set { _sidebarExpanded = value; }
+    }
+
+    internal bool OnboardingCompleted
+    {
+        get { return _onboardingCompleted; }
+        set { _onboardingCompleted = value; }
+    }
+
+    internal int OnboardingVersion
+    {
+        get { return _onboardingVersion; }
+        set { _onboardingVersion = Clamp(value, 0, 100); }
+    }
+
+    internal bool TourCompleted
+    {
+        get { return _tourCompleted; }
+        set { _tourCompleted = value; }
+    }
+
+    internal bool UpgradeWelcomeDismissed
+    {
+        get { return _upgradeWelcomeDismissed; }
+        set { _upgradeWelcomeDismissed = value; }
+    }
+
+    internal bool ReducedMotion
+    {
+        get { return _reducedMotion; }
+        set { _reducedMotion = value; }
+    }
+
+    internal string DefaultPage
+    {
+        get { return _defaultPage; }
+        set { _defaultPage = string.IsNullOrEmpty(value) ? "Overview" : value.Trim(); }
+    }
+
+    internal bool MinimizeToTray
+    {
+        get { return _minimizeToTray; }
+        set { _minimizeToTray = value; }
+    }
+
+    internal bool StartWithWindows
+    {
+        get { return _startWithWindows; }
+        set { _startWithWindows = value; }
+    }
+
+    internal string SelectedDrive
+    {
+        get { return _selectedDrive; }
+        set { _selectedDrive = value == null ? "" : value.Trim().TrimEnd('\\'); }
+    }
+
+    internal bool ScheduledMonitoringEnabled
+    {
+        get { return _scheduledMonitoringEnabled; }
+        set { _scheduledMonitoringEnabled = value; }
+    }
+
+    internal int PreferredNotificationHour
+    {
+        get { return _preferredNotificationHour; }
+        set { _preferredNotificationHour = Clamp(value, 0, 23); }
+    }
+
+    internal List<string> CompletedTutorials
+    {
+        get { return _completedTutorials; }
+        set { _completedTutorials = SanitizeTokens(value); }
+    }
+
+    internal bool HasCompletedTutorial(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return false;
+        for (int i = 0; i < _completedTutorials.Count; i++)
+        {
+            if (string.Equals(_completedTutorials[i], id, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    internal void MarkTutorialCompleted(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return;
+        string trimmed = id.Trim();
+        if (trimmed.Length == 0 || trimmed.IndexOf(';') >= 0) return;
+        if (!HasCompletedTutorial(trimmed))
+            _completedTutorials.Add(trimmed);
+    }
+
     internal static Settings Load(string path = null)
     {
         Settings settings = new Settings();
@@ -132,6 +257,7 @@ internal sealed class Settings
             return settings;
         }
 
+        bool sawThemeMode = false;
         for (int i = 0; i < lines.Length; i++)
         {
             string line = lines[i];
@@ -148,8 +274,14 @@ internal sealed class Settings
 
             string key = trimmed.Substring(0, sep).Trim().ToLowerInvariant();
             string rawValue = trimmed.Substring(sep + 1).Trim();
+            if (key == "thememode")
+                sawThemeMode = true;
             ApplySetting(settings, key, rawValue);
         }
+
+        // Preserve explicit v2 DarkMode choice when upgrading to v3 before ThemeMode was saved.
+        if (!sawThemeMode && settings.DarkMode)
+            settings._themeMode = "Dark";
 
         return settings;
     }
@@ -177,6 +309,20 @@ internal sealed class Settings
         sb.AppendLine("FastScanDefault=" + (FastScanDefault ? "true" : "false"));
         sb.AppendLine("EnableTrayIcon=" + (EnableTrayIcon ? "true" : "false"));
         sb.AppendLine("ExcludedPaths=" + string.Join(";", SanitizePaths(_excludedPaths).ToArray()));
+        sb.AppendLine("ThemeMode=" + NormalizeThemeMode(_themeMode));
+        sb.AppendLine("SidebarExpanded=" + (SidebarExpanded ? "true" : "false"));
+        sb.AppendLine("OnboardingCompleted=" + (OnboardingCompleted ? "true" : "false"));
+        sb.AppendLine("OnboardingVersion=" + OnboardingVersion.ToString(CultureInfo.InvariantCulture));
+        sb.AppendLine("TourCompleted=" + (TourCompleted ? "true" : "false"));
+        sb.AppendLine("UpgradeWelcomeDismissed=" + (UpgradeWelcomeDismissed ? "true" : "false"));
+        sb.AppendLine("ReducedMotion=" + (ReducedMotion ? "true" : "false"));
+        sb.AppendLine("DefaultPage=" + (string.IsNullOrEmpty(DefaultPage) ? "Overview" : DefaultPage));
+        sb.AppendLine("MinimizeToTray=" + (MinimizeToTray ? "true" : "false"));
+        sb.AppendLine("StartWithWindows=" + (StartWithWindows ? "true" : "false"));
+        sb.AppendLine("SelectedDrive=" + (SelectedDrive ?? ""));
+        sb.AppendLine("ScheduledMonitoringEnabled=" + (ScheduledMonitoringEnabled ? "true" : "false"));
+        sb.AppendLine("PreferredNotificationHour=" + PreferredNotificationHour.ToString(CultureInfo.InvariantCulture));
+        sb.AppendLine("CompletedTutorials=" + string.Join(";", SanitizeTokens(_completedTutorials).ToArray()));
 
         string tempPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -313,7 +459,81 @@ internal sealed class Settings
             case "excludedpaths":
                 s.ExcludedPaths = ParseExcludedPaths(value);
                 break;
+            case "thememode":
+                s.ThemeMode = value;
+                break;
+            case "sidebarexpanded":
+                if (TryParseBool(value, out boolVal))
+                    s.SidebarExpanded = boolVal;
+                break;
+            case "onboardingcompleted":
+                if (TryParseBool(value, out boolVal))
+                    s.OnboardingCompleted = boolVal;
+                break;
+            case "onboardingversion":
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal))
+                    s.OnboardingVersion = intVal;
+                break;
+            case "tourcompleted":
+                if (TryParseBool(value, out boolVal))
+                    s.TourCompleted = boolVal;
+                break;
+            case "upgradewelcomedismissed":
+                if (TryParseBool(value, out boolVal))
+                    s.UpgradeWelcomeDismissed = boolVal;
+                break;
+            case "reducedmotion":
+                if (TryParseBool(value, out boolVal))
+                    s.ReducedMotion = boolVal;
+                break;
+            case "defaultpage":
+                s.DefaultPage = value;
+                break;
+            case "minimizetotray":
+                if (TryParseBool(value, out boolVal))
+                    s.MinimizeToTray = boolVal;
+                break;
+            case "startwithwindows":
+                if (TryParseBool(value, out boolVal))
+                    s.StartWithWindows = boolVal;
+                break;
+            case "selecteddrive":
+                s.SelectedDrive = value;
+                break;
+            case "scheduledmonitoringenabled":
+                if (TryParseBool(value, out boolVal))
+                    s.ScheduledMonitoringEnabled = boolVal;
+                break;
+            case "preferrednotificationhour":
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intVal))
+                    s.PreferredNotificationHour = intVal;
+                break;
+            case "completedtutorials":
+                s.CompletedTutorials = string.IsNullOrEmpty(value) ? new List<string>() : SanitizeTokens(value.Split(';'));
+                break;
         }
+    }
+
+    private static string NormalizeThemeMode(string value)
+    {
+        if (string.Equals(value, "Light", StringComparison.OrdinalIgnoreCase)) return "Light";
+        if (string.Equals(value, "Dark", StringComparison.OrdinalIgnoreCase)) return "Dark";
+        return "System";
+    }
+
+    private static List<string> SanitizeTokens(IEnumerable<string> tokens)
+    {
+        List<string> result = new List<string>();
+        if (tokens == null) return result;
+        HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string raw in tokens)
+        {
+            if (raw == null) continue;
+            string t = raw.Trim();
+            if (t.Length == 0 || t.IndexOf(';') >= 0) continue;
+            if (seen.Add(t)) result.Add(t);
+        }
+        return result;
     }
 
     private static bool TryParseBool(string value, out bool result)

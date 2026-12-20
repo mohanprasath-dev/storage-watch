@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 336 64" width="336" height="64" role="img" aria-label="Storage Watch wordmark (dark background)">
+  <title>Storage Watch</title>
+  <g transform="translate(-1.6,6.4) scale(0.4)">
+    <path id="quadrant-tl" d="M54,19A6,6 0 0 1 60,25V54A6,6 0 0 1 54,60H25A6,6 0 0 1 19,54A35,35 0 0 1 54,19Z" fill="#F5F5F3"/>
+    <path id="quadrant-tr" d="M73,19H104A5,5 0 0 1 109,24V55A5,5 0 0 1 104,60H93A25,25 0 0 1 68,35V24A5,5 0 0 1 73,19Z" fill="#F5F5F3"/>
+    <path id="quadrant-bl" d="M25,68H54A6,6 0 0 1 60,74V103A6,6 0 0 1 54,109A35,35 0 0 1 19,74A6,6 0 0 1 25,68Z" fill="#F5F5F3"/>
+    <path id="quadrant-br" d="M74,68H103A6,6 0 0 1 109,74A35,35 0 0 1 74,109A6,6 0 0 1 68,103V74A6,6 0 0 1 74,68Z" fill="#F5F5F3"/>
+  </g>
+  <text x="56" y="44" fill="#F5F5F3" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="34" font-weight="600" letter-spacing="-0.85">Storage Watch</text>
+</svg>

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="Storage Watch — Know where your space goes.">
+  <title>Storage Watch — Know where your space goes.</title>
+  <rect width="1280" height="640" fill="#F7F8F6"/>
+
+  <!-- Subtle architectural hairline frame -->
+  <rect x="40" y="40" width="1200" height="560" rx="28" fill="#FFFFFF" stroke="#E6E8E5" stroke-width="1.5"/>
+
+  <!-- Subtle top-right geometric motif (dot grid) -->
+  <g fill="#DFE2DE">
+    <circle cx="1156" cy="78" r="2.2"/><circle cx="1176" cy="78" r="2.2"/><circle cx="1196" cy="78" r="2.2"/>
+    <circle cx="1156" cy="96" r="2.2"/><circle cx="1176" cy="96" r="2.2"/><circle cx="1196" cy="96" r="2.2"/>
+  </g>
+
+  <!-- Left column: brand mark + title + tagline + subtitle -->
+  <g transform="translate(88, 96)">
+    <!-- Carbon pastel badge mark (84x84) -->
+    <rect x="0" y="0" width="84" height="84" rx="20" fill="#191A1D"/>
+    <g transform="translate(0, 0) scale(0.65625)">
+      <path id="quadrant-tl" d="M54,19A6,6 0 0 1 60,25V54A6,6 0 0 1 54,60H25A6,6 0 0 1 19,54A35,35 0 0 1 54,19Z" fill="#D6E5F5"/>
+      <path id="quadrant-tr" d="M73,19H104A5,5 0 0 1 109,24V55A5,5 0 0 1 104,60H93A25,25 0 0 1 68,35V24A5,5 0 0 1 73,19Z" fill="#DFECD6"/>
+      <path id="quadrant-bl" d="M25,68H54A6,6 0 0 1 60,74V103A6,6 0 0 1 54,109A35,35 0 0 1 19,74A6,6 0 0 1 25,68Z" fill="#FFF1BC"/>
+      <path id="quadrant-br" d="M74,68H103A6,6 0 0 1 109,74A35,35 0 0 1 74,109A6,6 0 0 1 68,103V74A6,6 0 0 1 74,68Z" fill="#E9DDF5"/>
+    </g>
+
+    <text x="108" y="39" fill="#686C73" font-family="'Geist Mono', 'Consolas', monospace" font-size="14" font-weight="500" letter-spacing="1.4">WINDOWS DESKTOP UTILITY</text>
+    <text x="108" y="69" fill="#51545A" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="16" font-weight="500">v3.0 · Offline-first · Zero telemetry</text>
+
+    <text x="0" y="218" fill="#191A1D" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="68" font-weight="600" letter-spacing="-2.4">Storage Watch</text>
+    <text x="0" y="280" fill="#51545A" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="30" font-weight="400" letter-spacing="-0.6">Know where your space goes.</text>
+    <text x="0" y="340" fill="#686C73" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="18" font-weight="400">Accurate drive reporting, historical growth tracking,</text>
+    <text x="0" y="368" fill="#686C73" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="18" font-weight="400">and safe Recycle Bin cleanup for Windows.</text>
+
+    <!-- Bottom license / platform pills -->
+    <g transform="translate(0, 412)">
+      <rect x="0" y="0" width="114" height="36" rx="18" fill="#F0F1EF" stroke="#E6E8E5" stroke-width="1"/>
+      <text x="57" y="23" text-anchor="middle" fill="#191A1D" font-family="'Geist Mono', 'Consolas', monospace" font-size="13" font-weight="500">MIT License</text>
+
+      <rect x="128" y="0" width="126" height="36" rx="18" fill="#F0F1EF" stroke="#E6E8E5" stroke-width="1"/>
+      <text x="191" y="23" text-anchor="middle" fill="#191A1D" font-family="'Geist Mono', 'Consolas', monospace" font-size="13" font-weight="500">Windows 10/11</text>
+
+      <rect x="268" y="0" width="118" height="36" rx="18" fill="#F0F1EF" stroke="#E6E8E5" stroke-width="1"/>
+      <text x="327" y="23" text-anchor="middle" fill="#191A1D" font-family="'Geist Mono', 'Consolas', monospace" font-size="13" font-weight="500">Local only</text>
+    </g>
+  </g>
+
+  <!-- Right column: 2x2 pastel metric cards motif (Capacity / Available / Used / Growth) -->
+  <g transform="translate(696, 148)">
+    <!-- Subtle backdrop card frame -->
+    <rect x="-24" y="-24" width="528" height="392" rx="24" fill="#F8F9F7" stroke="#E6E8E5" stroke-width="1"/>
+
+    <!-- Card 1: Capacity (Powder Blue) -->
+    <rect x="0" y="0" width="230" height="162" rx="20" fill="#D6E5F5"/>
+    <text x="24" y="38" fill="#32465C" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="14" font-weight="500">Capacity</text>
+    <text x="24" y="102" fill="#191A1D" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="40" font-weight="600" letter-spacing="-1.2">1,000 GB</text>
+    <text x="24" y="134" fill="#3D526B" font-family="'Geist Mono', 'Consolas', monospace" font-size="12" font-weight="500">NVMe Fixed Volume</text>
+
+    <!-- Card 2: Available (Soft Sage) -->
+    <rect x="250" y="0" width="230" height="162" rx="20" fill="#DFECD6"/>
+    <text x="274" y="38" fill="#334D38" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="14" font-weight="500">Available</text>
+    <text x="274" y="102" fill="#191A1D" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="40" font-weight="600" letter-spacing="-1.2">412 GB</text>
+    <text x="274" y="134" fill="#3B5B41" font-family="'Geist Mono', 'Consolas', monospace" font-size="12" font-weight="500">41.2% free space</text>
+
+    <!-- Card 3: Used (Butter Yellow) -->
+    <rect x="0" y="182" width="230" height="162" rx="20" fill="#FFF1BC"/>
+    <text x="24" y="220" fill="#5A4816" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="14" font-weight="500">Used</text>
+    <text x="24" y="284" fill="#191A1D" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="40" font-weight="600" letter-spacing="-1.2">588 GB</text>
+    <text x="24" y="316" fill="#634F18" font-family="'Geist Mono', 'Consolas', monospace" font-size="12" font-weight="500">Allocated on disk</text>
+
+    <!-- Card 4: Growth (Mist Lavender) -->
+    <rect x="250" y="182" width="230" height="162" rx="20" fill="#E9DDF5"/>
+    <text x="274" y="220" fill="#4A3860" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="14" font-weight="500">Growth</text>
+    <text x="274" y="284" fill="#191A1D" font-family="'Geist', 'Segoe UI Variable', 'Segoe UI', sans-serif" font-size="40" font-weight="600" letter-spacing="-1.2">+14.6 GB</text>
+    <text x="274" y="316" fill="#54406D" font-family="'Geist Mono', 'Consolas', monospace" font-size="12" font-weight="500">Since previous scan</text>
+  </g>
+</svg>

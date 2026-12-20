@@ -1,0 +1,125 @@
+{
+  "brand": "Storage Watch",
+  "version": "3.0",
+  "viewBox": "0 0 128 128",
+  "width": 128,
+  "height": 128,
+  "center": [
+    64,
+    64
+  ],
+  "markBounds": {
+    "x": 19,
+    "y": 19,
+    "width": 90,
+    "height": 90,
+    "paddingPerSide": 19,
+    "paddingPercent": 14.84
+  },
+  "crossGap": 8,
+  "quadrantSize": 41,
+  "backgroundCornerRadius": 28,
+  "wpfUsage": "Pass each quadrant's path string directly to Geometry.Parse(path) inside a 128x128 Canvas or Viewbox.",
+  "palette": {
+    "carbon": "#191A1D",
+    "porcelain": "#F8F8F6",
+    "whiteMonochrome": "#F5F5F3",
+    "porcelainBorder": "#D7DAD6",
+    "pastel": {
+      "TL": "#D6E5F5",
+      "TR": "#DFECD6",
+      "BL": "#FFF1BC",
+      "BR": "#E9DDF5"
+    }
+  },
+  "quadrants": {
+    "TL": {
+      "role": "Top-left quarter-circle quadrant (Powder Blue)",
+      "pastelFill": "#D6E5F5",
+      "bounds": {
+        "x0": 19.0,
+        "y0": 19.0,
+        "x1": 60.0,
+        "y1": 60.0
+      },
+      "cornerRadii": {
+        "topLeft": 35.0,
+        "topRight": 6.0,
+        "bottomRight": 6.0,
+        "bottomLeft": 6.0
+      },
+      "areaPx2": 1394.94,
+      "path": "M54,19A6,6 0 0 1 60,25V54A6,6 0 0 1 54,60H25A6,6 0 0 1 19,54A35,35 0 0 1 54,19Z"
+    },
+    "TR": {
+      "role": "Top-right inward curve (Soft Sage)",
+      "pastelFill": "#DFECD6",
+      "bounds": {
+        "x0": 68.0,
+        "y0": 19.0,
+        "x1": 109.0,
+        "y1": 60.0
+      },
+      "cornerRadii": {
+        "topLeft": 5.0,
+        "topRight": 5.0,
+        "bottomRight": 5.0,
+        "bottomLeft": 25.0
+      },
+      "areaPx2": 1530.78,
+      "path": "M73,19H104A5,5 0 0 1 109,24V55A5,5 0 0 1 104,60H93A25,25 0 0 1 68,35V24A5,5 0 0 1 73,19Z"
+    },
+    "BL": {
+      "role": "Bottom-left quarter-circle quadrant (Butter Yellow)",
+      "pastelFill": "#FFF1BC",
+      "bounds": {
+        "x0": 19.0,
+        "y0": 68.0,
+        "x1": 60.0,
+        "y1": 109.0
+      },
+      "cornerRadii": {
+        "topLeft": 6.0,
+        "topRight": 6.0,
+        "bottomRight": 6.0,
+        "bottomLeft": 35.0
+      },
+      "areaPx2": 1394.94,
+      "path": "M25,68H54A6,6 0 0 1 60,74V103A6,6 0 0 1 54,109A35,35 0 0 1 19,74A6,6 0 0 1 25,68Z"
+    },
+    "BR": {
+      "role": "Bottom-right quarter-circle quadrant (Mist Lavender)",
+      "pastelFill": "#E9DDF5",
+      "bounds": {
+        "x0": 68.0,
+        "y0": 68.0,
+        "x1": 109.0,
+        "y1": 109.0
+      },
+      "cornerRadii": {
+        "topLeft": 6.0,
+        "topRight": 6.0,
+        "bottomRight": 35.0,
+        "bottomLeft": 6.0
+      },
+      "areaPx2": 1394.94,
+      "path": "M74,68H103A6,6 0 0 1 109,74A35,35 0 0 1 74,109A6,6 0 0 1 68,103V74A6,6 0 0 1 74,68Z"
+    }
+  },
+  "trayIcon24": {
+    "viewBox": "0 0 24 24",
+    "markBounds": {
+      "x": 2,
+      "y": 2,
+      "width": 20,
+      "height": 20
+    },
+    "crossGap": 2,
+    "quadrants": {
+      "TL": "M9.68,2A1.32,1.32 0 0 1 11,3.32V9.68A1.32,1.32 0 0 1 9.68,11H3.32A1.32,1.32 0 0 1 2,9.68A7.68,7.68 0 0 1 9.68,2Z",
+      "TR": "M14.1,2H20.9A1.1,1.1 0 0 1 22,3.1V9.9A1.1,1.1 0 0 1 20.9,11H18.49A5.49,5.49 0 0 1 13,5.51V3.1A1.1,1.1 0 0 1 14.1,2Z",
+      "BL": "M3.32,13H9.68A1.32,1.32 0 0 1 11,14.32V20.68A1.32,1.32 0 0 1 9.68,22A7.68,7.68 0 0 1 2,14.32A1.32,1.32 0 0 1 3.32,13Z",
+      "BR": "M14.32,13H20.68A1.32,1.32 0 0 1 22,14.32A7.68,7.68 0 0 1 14.32,22A1.32,1.32 0 0 1 13,20.68V14.32A1.32,1.32 0 0 1 14.32,13Z"
+    }
+  }
+}

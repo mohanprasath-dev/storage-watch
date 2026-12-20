@@ -7,6 +7,7 @@ $tempExe = Join-Path $env:TEMP ('StorageWatchBench-' + [Guid]::NewGuid().ToStrin
 $sources = @(
 	(Join-Path $repoRoot 'benchmarks\Benchmark.cs'),
 	(Join-Path $repoRoot 'src\Policy.cs'),
+	(Join-Path $repoRoot 'src\Settings.cs'),
 	(Join-Path $repoRoot 'src\Analysis.cs'),
 	(Join-Path $repoRoot 'src\Scan.cs'),
 	(Join-Path $repoRoot 'src\Duplicates.cs')
