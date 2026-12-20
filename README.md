@@ -1,78 +1,131 @@
 # Storage Watch
 
-A local disk monitor for Windows. Find out which folders grew since your last scan, see how much free space remains, and review old project dependencies before you recycle anything.
+A lightweight, local Windows disk analyzer and storage monitor. Understand where your disk space goes, inspect exact NTFS usage without double-counting hard links, track free-space trends, and review developer artifacts before recycling anything.
 
-**Read-only by default.** No account, background service, cloud storage, or AI integration. Scheduled checks never initiate cleanup.
+> **Read-only by default** · Standalone single binary · 100% offline · Zero telemetry · Zero AI/API dependencies · MIT License
 
-## Run it
+![Storage Watch preview](preview.png)
 
-Use a standard account on 64-bit Windows with .NET Framework 4.8 and Windows PowerShell 5.1. Download and extract the source or clone the repository into a folder you control. From that folder, run the following commands in PowerShell.
+## Key Features
 
-~~~powershell
+- **Storage Overview Dashboard:** Drive summary cards, free-space health indicators, folder comparisons (**Largest increases** and **Newly listed paths**), and quick access to inspection and settings.
+- **Folder Analyzer & Interactive Treemap:** Drill down into any folder with sortable breakdowns (**Folder breakdown**, **File types**, **100 largest files**, recent files) and an interactive squarified treemap (`src/Treemap.cs`). Supports Fast and Detailed scan modes plus formula-safe UTF-8 CSV export.
+- **Accurate NTFS Accounting:** Distinguishes **Logical** size, **Known Allocated** size, **Shared** (hard-link deduplicated) bytes, **Sparse** files, **NTFS-compressed** files, **Cloud placeholders** (skipped during hashing to prevent downloads), and **Unknown** allocations.
+- **Developer Storage Intelligence:** Marker-verified, read-only classification across 7 ecosystems (**JavaScript / TypeScript**, **Rust**, **.NET**, **Python**, **Java / Android**, **Containers / WSL**, and **IDE / Editor**) with risk tiers and official cleanup command hints. Detection never grants delete permission.
+- **Opt-In Staged Duplicate Finder:** On-demand, read-only duplicate detection scoped to a chosen folder using a size → 64 KiB partial hash → full SHA-256 pipeline. Flags hard-link-only groups so you don't delete links expecting freed space.
+- **Historical Free-Space Trends & Forecasting:** Retains rolling free-space samples (up to 90 entries in `status.txt`) with an embedded trend chart and transparent, history-based runway estimates.
+- **Settings & Optional System Tray:** Local configuration for thresholds, scan intervals, exclusions, and UI preferences without touching the registry.
+- **Recycle-Bin-Only Safe Cleanup:** Disabled by default. Only explicitly allow-listed, manifest-verified project folders can be sent to the Windows Recycle Bin after explicit confirmation (default **No**) and post-confirmation revalidation.
+
+## Quick Start (Build & Test)
+
+Requires 64-bit Windows with inbox **.NET Framework 4.8** and **Windows PowerShell 5.1**. No NuGet packages or external SDKs are needed.
+
+```powershell
 .\build.ps1 -Test
 .\bin\StorageWatch.exe
-~~~
+```
 
-The build uses the Windows .NET Framework compiler. There are no NuGet packages to restore. If your organization restricts PowerShell scripts, follow its software installation process.
+1. Click **Scan fixed drives** to build your first baseline report.
+2. Browse **Top-level folders**, **Project dependencies & builds**, or open **Folder Analyzer** to explore a directory with the breakdown table and treemap.
+3. After a second scan, check **Largest increases** and **Newly listed paths** to see what grew.
+4. Use **Open folder** to inspect contents in Explorer before deciding to clean anything up.
 
-1. Select **Scan fixed drives**. The first scan can take several minutes or longer on large drives.
-2. Browse **Top-level folders** or **Project dependencies & builds**. Sizes are in GiB.
-3. After a second scan, open **Largest increases** for paths present in both reports. **Newly listed paths** also includes folders that crossed the size threshold.
-4. Use **Open folder** to inspect the contents. A folder's latest write date alone cannot tell you whether a project is abandoned.
+## Packaging & Upgrading
 
-## Optional daily checks
+Build a portable release package (`dist\StorageWatch-2.0.0-win-x64-portable.zip` and `dist\SHA256SUMS.txt`) or upgrade an existing local installation:
 
-Keep the build folder in a stable location writable only by trusted users. Run one of these commands from the repository root.
+```powershell
+# Create a portable zip release and SHA-256 checksums
+.\scripts\package-release.ps1
 
-~~~powershell
-# Enable a daily check at 10 AM local time
+# Upgrade a local Storage Watch copy in place
+.\scripts\upgrade-local.ps1
+```
+
+> **Unsigned binary notice:** Local builds and portable release archives are **not code-signed**. Windows SmartScreen may show a warning on downloaded binaries. Always build from source or verify `dist\SHA256SUMS.txt` before running or scheduling `StorageWatch.exe`.
+
+## Optional Daily Checks
+
+Keep the executable in a stable folder writable only by trusted users, then register a limited-privilege Windows Task Scheduler job under your signed-in account:
+
+```powershell
+# Daily check at 10:00 AM local time
 .\schedule.ps1
 
-# Change the daily check time
+# Custom time
 .\schedule.ps1 -At '18:30'
 
 # Pause scheduled checks
 .\schedule.ps1 -Mode Disable
-~~~
+```
 
-Windows Task Scheduler launches the app with `/check` under your signed-in account. The task uses limited privileges and requests catch-up for missed starts. Running the setup script again replaces the current user's StorageWatch task.
-
-| What happens | When |
+| Action | Schedule |
 | --- | --- |
-| Check free space on ready fixed drives | Each scheduled start |
-| Refresh the folder report | No previous report, or seven calendar days since the last scan |
-| Offer to open the report | After a scheduled scan, or when free space is below 15% and the last notice was at least seven days ago |
+| Check free space on ready fixed drives | Every scheduled start (`/check`) |
+| Refresh the folder report | No prior report, or configured interval elapsed (default: 7 days) |
+| Notify about disk usage | After a scheduled scan, or when free space falls below threshold (default: 15%) and cooldown elapsed |
 
-Manual scans also update the comparison baseline. You can change the warning threshold and scan interval in [Policy.cs](src/Policy.cs) and rebuild.
+Scheduled checks run with `-LogonType Interactive -RunLevel Limited` and **never** delete or recycle files.
 
-## Optional cleanup
+## Optional Cleanup (`cleanup-roots.txt`)
 
-The recycle button stays disabled until you explicitly allow a project location. After running the app, enter the following in a PowerShell window **from the project directory you want to allow**. Review the current directory first.
+**Recycle selected** stays disabled until you explicitly allow a project directory. Run the following from inside the project directory you trust:
 
-~~~powershell
+```powershell
 $reportFolder = Join-Path $env:LOCALAPPDATA 'StorageWatch\Reports'
 $allowed = Join-Path $reportFolder 'cleanup-roots.txt'
 (Get-Location).Path | Add-Content -LiteralPath $allowed -Encoding UTF8
-~~~
+```
 
-Use one absolute project directory per line, without quotes or a trailing slash. Do not use a drive root or a shared folder. Remove the line to revoke access. Reopen the app or reselect the row after editing.
+One absolute directory path per line, no quotes, no trailing slash, no drive roots or shared folders. Remove a line to revoke permission.
 
-| Folder | Required file in the parent directory |
+| Folder | Required manifest in parent directory |
 | --- | --- |
-| node_modules or .next | package.json |
-| target | Cargo.toml |
+| `node_modules` or `.next` | `package.json` |
+| `target` | `Cargo.toml` |
 
-Inspect the full path and close the project before selecting **Recycle selected**. Each request applies to the entire folder as it exists at confirmation time. The default answer is **No**. Windows may offer permanent deletion if the folder cannot be recycled. **Cancel that prompt to keep the files.** The app never empties the Recycle Bin. Rebuilding or reinstalling dependencies can require network access.
+Every cleanup request checks eligibility **before and after** confirmation (default **No**) and delegates exclusively to the Windows Recycle Bin. If Windows offers permanent deletion instead of recycling, **cancel that prompt to keep the files**. Storage Watch never empties the Recycle Bin.
 
-## Data and limitations
+## How Storage Sizes Are Measured
 
-Reports live in `%LOCALAPPDATA%\StorageWatch\Reports`. They include local paths, sizes and write times. Keep them private. The app keeps the current and previous folder reports, up to 90 free-space samples, the last notification summary and your optional cleanup settings.
+| Term | Meaning |
+| --- | --- |
+| **Logical** | Apparent file size reported by the filesystem (`EndOfFile`), before compression, sparseness, or hard-link sharing. |
+| **Known Allocated** | Physical bytes allocated on disk queried via `GetFileInformationByHandleEx` (`FileStandardInfo` / `FileCompressionInfo`). |
+| **Shared** | Files with `NumberOfLinks > 1`. Each unique `(Volume, FileId)` is counted once in **Allocated** totals so hard links are not double-counted. |
+| **Unknown** | Files whose physical allocation was not queried (e.g., **Fast** scan mode) or could not be opened due to permissions. |
+| **Cloud Placeholders** | Files carrying Windows cloud/recall/offline attributes. Tracked separately and skipped during duplicate hashing so on-demand files are never downloaded. |
 
-- The scanner counts logical file sizes. Parent totals include children. Hard links, compression and sparse files can make estimates differ from physical usage.
-- It reports top-level folders, recognized project and cache folders, and other subfolders of at least 100 MiB outside recognized groups. Docker and cache entries are review-only.
-- Reparse points, inaccessible entries, the Windows component store and very deep directory trees are skipped. Some long paths can be reported but cannot be opened or recycled from the app.
-- Free-space measurements come from Windows. They include space used outside the folder report.
+## Comparison with Alternatives
 
-To uninstall, remove the task named `StorageWatch-<your Windows SID>` in Task Scheduler, close the app, then remove the build folder and any local reports you no longer need.
+| Tool | License | Stack / Runtime | Primary Strength | Key Trade-off |
+| --- | --- | --- | --- | --- |
+| **Storage Watch** | MIT | C# / .NET Framework 4.8 (WinForms) | Tiny single binary, offline, hard-link/sparse/cloud accounting, dev intelligence, trend history, Recycle-Bin-only safety | Windows-only; standard `FindFirstFileEx` walk (no MFT bypass) |
+| **WinDirStat (2.x)** | GPL-3.0+ | C++ (MFC / Win32) | Iconic Windows UX, revived maintenance, optional elevated MFT scan | GPL-3.0; no built-in monitoring trends or dev-cache intelligence |
+| **WizTree** | Freeware (commercial license for orgs) | Native Windows | Extremely fast NTFS MFT scanning | Proprietary / closed source; requires admin for MFT |
+| **TreeSize** | Proprietary / Free tier | Native Windows | Mature enterprise features and reporting | Closed source; full features require paid license |
+| **SquirrelDisk** | AGPL-3.0 | Rust (`egui`) | Cross-platform, live progressive sunburst & treemap | AGPL-3.0; no built-in scheduled Windows monitoring |
+| **Czkawka** | MIT | Rust | Fast cross-platform duplicate & similarity finder | Dedicated duplicate/media tool, not a disk-growth monitor |
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+See [docs/research/competitive-analysis.md](docs/research/competitive-analysis.md) for the full 23-tool research breakdown.
+
+## Privacy, Safety & Known Limitations
+
+- **Local data only:** Reports, settings, and free-space history live in `%LOCALAPPDATA%\StorageWatch\Reports`. They contain local paths, sizes, and timestamps—redact personal paths before sharing logs or screenshots.
+- **No filesystem lock (TOCTOU):** Eligibility is revalidated before and after confirmation, but Windows does not lock the entire target subtree during Recycle Bin operations. Only allow-list trusted, inactive project folders.
+- **No MFT elevation:** Standard Win32 traversal respects Windows permissions and runs without administrator rights; inaccessible folders, `WinSxS`, reparse points, and trees deeper than 256 levels are skipped.
+- **Long path UI limits:** Scanning and metadata queries use `\\?\` extended-length paths, but Explorer reveal and Recycle Bin cleanup enforce safe Windows path rules (`Policy.Local`, ≤ 240 characters).
+- **Performance reference:** See [docs/benchmark-results.md](docs/benchmark-results.md) for measured timings on a synthetic 2,352-file SSD fixture and [docs/performance.md](docs/performance.md) for scan architecture details.
+
+## Uninstall
+
+1. Delete the scheduled task named `StorageWatch-<your Windows SID>` in Task Scheduler (or run `.\schedule.ps1 -Mode Disable`).
+2. Close Storage Watch.
+3. Delete the application folder and, if desired, `%LOCALAPPDATA%\StorageWatch\Reports`.
+
+## Documentation
+
+- [Architecture](docs/architecture.md) · [Performance](docs/performance.md) · [Benchmark Results](docs/benchmark-results.md)
+- [Security Model](docs/security-model.md) · [Troubleshooting](docs/troubleshooting.md) · [Competitive Analysis](docs/research/competitive-analysis.md)
+- [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE)
