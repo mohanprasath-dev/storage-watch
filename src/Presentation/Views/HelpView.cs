@@ -6,19 +6,21 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 
-// Offline Help Center & Interactive Tours hub for Storage Watch v3.0.
-// Serves all 20 bundled articles, 10-step main tour + 8 contextual mini-tours,
-// keyboard shortcuts reference, privacy commitments, release notes, and third-party notices.
+// Offline Help Center, Glossary & Interactive Tours hub for Storage Watch v3.0.
+// Serves all bundled articles with everyday search synonyms, 10-step main tour + 8 contextual
+// task-based tours, 12-term storage glossary, keyboard shortcuts, privacy commitments, and notices.
 internal sealed class HelpView : Grid
 {
 	private const string RepoUrl = "https://github.com/mohanprasath-dev/storage-watch";
 
 	private readonly TextBox _searchBox;
+	private readonly TextBlock _searchPlaceholder;
 	private readonly Button _clearSearchBtn;
 	private readonly SegmentedControl _tabs;
 	private readonly ContentControl _tabHost;
 
 	private readonly List<HelpArticle> _allArticles;
+	private readonly List<GlossaryTerm> _allGlossary;
 	private readonly HashSet<string> _expandedArticles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 	private readonly HashSet<string> _expandedTechNotes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, Border> _articleCards = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
@@ -30,75 +32,159 @@ internal sealed class HelpView : Grid
 	private ContentControl _aboutLogoHost;
 
 	internal event Action<string> StartTourRequested;
+	internal event Action StartDemoRequested;
+	internal event Action<string> NavigateRequested;
 
 	internal HelpView()
 	{
 		_allArticles = HelpContent.GetArticles();
+		_allGlossary = HelpContent.GetGlossary();
 		Margin = new Thickness(DesignTokens.ContentPadding);
 
 		RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+		RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-		// Header with right live search box
+		// Top calm intro card with prominent heading, everyday search box, and sample data CTA
+		Border introCard = new Border();
+		introCard.CornerRadius = DesignTokens.RadiusMetricCard;
+		introCard.BorderThickness = new Thickness(1);
+		introCard.Padding = new Thickness(24, 20, 24, 20);
+		introCard.Margin = new Thickness(0, 0, 0, 18);
+		introCard.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
+		introCard.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+
+		Grid introGrid = new Grid();
+		introGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		introGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+		StackPanel introLeft = new StackPanel();
+		introLeft.Margin = new Thickness(0, 0, 20, 0);
+
+		TextBlock heading = UiKit.MakeText("What would you like help with?", 24, FontWeights.SemiBold, "TextPrimaryBrush", false);
+		heading.TextWrapping = TextWrapping.Wrap;
+		introLeft.Children.Add(heading);
+
+		TextBlock subHeading = UiKit.MakeText(
+			"Search offline guides using everyday terms, explore plain-language definitions, or take a quick spotlight tour.",
+			13, FontWeights.Normal, "TextSecondaryBrush", false);
+		subHeading.TextWrapping = TextWrapping.Wrap;
+		subHeading.Margin = new Thickness(0, 4, 0, 14);
+		introLeft.Children.Add(subHeading);
+
+		// Prominent live search input with placeholder overlay
 		Border searchWrap = new Border();
-		searchWrap.Width = 280;
-		searchWrap.Height = 38;
+		searchWrap.MaxWidth = 540;
+		searchWrap.HorizontalAlignment = HorizontalAlignment.Stretch;
+		searchWrap.Height = 42;
 		searchWrap.CornerRadius = DesignTokens.RadiusInput;
 		searchWrap.BorderThickness = new Thickness(1);
 		searchWrap.SetResourceReference(Border.BackgroundProperty, "InputBgBrush");
-		searchWrap.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+		searchWrap.SetResourceReference(Border.BorderBrushProperty, "BorderStrongBrush");
 
 		Grid sg = new Grid();
 		sg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		sg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 		sg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-		FrameworkElement searchIcon = IconLibrary.CreateIconElement("search", 15, "TextMutedBrush", 1.8);
+		FrameworkElement searchIcon = IconLibrary.CreateIconElement("search", 16, "TextMutedBrush", 1.8);
 		searchIcon.VerticalAlignment = VerticalAlignment.Center;
-		searchIcon.Margin = new Thickness(11, 0, 6, 0);
+		searchIcon.Margin = new Thickness(13, 0, 8, 0);
 		SetColumn(searchIcon, 0);
 		sg.Children.Add(searchIcon);
+
+		Grid inputHost = new Grid();
+		SetColumn(inputHost, 1);
+
+		_searchPlaceholder = UiKit.MakeText("Try 'disk full', 'remove junk', 'duplicates', 'slow scan'...", 13, FontWeights.Normal, "TextMutedBrush", false);
+		_searchPlaceholder.VerticalAlignment = VerticalAlignment.Center;
+		_searchPlaceholder.IsHitTestVisible = false;
+		_searchPlaceholder.Margin = new Thickness(4, 0, 4, 0);
+		inputHost.Children.Add(_searchPlaceholder);
 
 		_searchBox = new TextBox();
 		_searchBox.BorderThickness = new Thickness(0);
 		_searchBox.Background = System.Windows.Media.Brushes.Transparent;
 		_searchBox.FontFamily = BrandFonts.Ui;
-		_searchBox.FontSize = 13;
+		_searchBox.FontSize = 13.5;
 		_searchBox.VerticalContentAlignment = VerticalAlignment.Center;
 		_searchBox.Padding = new Thickness(2, 0, 4, 0);
 		_searchBox.SetResourceReference(TextBox.ForegroundProperty, "TextPrimaryBrush");
 		_searchBox.SetResourceReference(TextBox.CaretBrushProperty, "TextPrimaryBrush");
-		AutomationProperties.SetName(_searchBox, "Search help articles and shortcuts");
-		_searchBox.ToolTip = "Search help articles, tours, and shortcuts (Ctrl+F)";
+		AutomationProperties.SetName(_searchBox, "Search help articles, glossary terms, and shortcuts");
+		_searchBox.ToolTip = "Search help articles, glossary terms, tours, and shortcuts (Ctrl+F)";
 		_searchBox.TextChanged += OnSearchChanged;
-		SetColumn(_searchBox, 1);
-		sg.Children.Add(_searchBox);
+		inputHost.Children.Add(_searchBox);
+
+		sg.Children.Add(inputHost);
 
 		_clearSearchBtn = UiKit.MakeIconButton("x", "Clear search", delegate
 		{
 			_searchBox.Text = string.Empty;
 			_searchBox.Focus();
 		});
-		_clearSearchBtn.Width = 26;
-		_clearSearchBtn.Height = 26;
-		_clearSearchBtn.Margin = new Thickness(0, 0, 4, 0);
+		_clearSearchBtn.Width = 28;
+		_clearSearchBtn.Height = 28;
+		_clearSearchBtn.Margin = new Thickness(0, 0, 6, 0);
 		_clearSearchBtn.Visibility = Visibility.Collapsed;
 		SetColumn(_clearSearchBtn, 2);
 		sg.Children.Add(_clearSearchBtn);
 
 		searchWrap.Child = sg;
+		introLeft.Children.Add(searchWrap);
 
-		UIElement header = UiKit.MakePageHeader(
-			"Help & Tutorials",
-			"Offline guides, interactive tours, and keyboard shortcuts",
-			searchWrap);
-		SetRow(header, 0);
-		Children.Add(header);
+		SetColumn(introLeft, 0);
+		introGrid.Children.Add(introLeft);
 
-		// Segmented tabs
-		_tabs = new SegmentedControl("Articles", "Interactive tours", "Shortcuts", "Privacy & About");
-		_tabs.Margin = new Thickness(0, 0, 0, 18);
+		// Right-hand "Try with sample data" card
+		Border demoCard = new Border();
+		demoCard.Width = 248;
+		demoCard.CornerRadius = DesignTokens.RadiusPanel;
+		demoCard.BorderThickness = new Thickness(1);
+		demoCard.Padding = new Thickness(16, 14, 16, 14);
+		demoCard.VerticalAlignment = VerticalAlignment.Center;
+		demoCard.SetResourceReference(Border.BackgroundProperty, "SurfaceSecondaryBrush");
+		demoCard.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+
+		StackPanel demoStack = new StackPanel();
+		StackPanel demoHead = new StackPanel();
+		demoHead.Orientation = Orientation.Horizontal;
+		FrameworkElement sparkIcon = IconLibrary.CreateIconElement("sparkles", 15, "TextPrimaryBrush", 1.8);
+		sparkIcon.VerticalAlignment = VerticalAlignment.Center;
+		sparkIcon.Margin = new Thickness(0, 0, 7, 0);
+		demoHead.Children.Add(sparkIcon);
+		demoHead.Children.Add(UiKit.MakeText("New to Storage Watch?", 13, FontWeights.SemiBold, "TextPrimaryBrush", false));
+		demoStack.Children.Add(demoHead);
+
+		TextBlock demoCopy = UiKit.MakeText(
+			"Explore realistic drives, growth charts, and safe cleanup without scanning your PC.",
+			12, FontWeights.Normal, "TextSecondaryBrush", false);
+		demoCopy.TextWrapping = TextWrapping.Wrap;
+		demoCopy.LineHeight = 17;
+		demoCopy.Margin = new Thickness(0, 6, 0, 12);
+		demoStack.Children.Add(demoCopy);
+
+		Button demoBtn = UiKit.MakeSecondaryButton("Try with sample data", "play", delegate
+		{
+			RaiseStartDemo();
+		});
+		demoBtn.Height = 34;
+		demoBtn.HorizontalAlignment = HorizontalAlignment.Left;
+		demoBtn.Padding = new Thickness(12, 0, 12, 0);
+		demoStack.Children.Add(demoBtn);
+
+		demoCard.Child = demoStack;
+		SetColumn(demoCard, 1);
+		introGrid.Children.Add(demoCard);
+
+		introCard.Child = introGrid;
+		SetRow(introCard, 0);
+		Children.Add(introCard);
+
+		// Segmented tabs (now includes Glossary)
+		_tabs = new SegmentedControl("Articles", "Interactive tours", "Glossary", "Shortcuts", "Privacy & About");
+		_tabs.Margin = new Thickness(0, 0, 0, 16);
 		_tabs.SelectionChanged += delegate
 		{
 			_activeTab = _tabs.SelectedIndex;
@@ -110,7 +196,7 @@ internal sealed class HelpView : Grid
 		// Active tab content host
 		_tabHost = new ContentControl();
 		_tabHost.Focusable = false;
-		SetRow(_tabHost, 2);
+		SetRow(_tabHost, 3);
 		Children.Add(_tabHost);
 
 		Loaded += delegate { HookTheme(); };
@@ -179,7 +265,7 @@ internal sealed class HelpView : Grid
 
 	internal void OpenTab(int index)
 	{
-		int clamped = index < 0 ? 0 : (index > 3 ? 3 : index);
+		int clamped = index < 0 ? 0 : (index > 4 ? 4 : index);
 		_activeTab = clamped;
 		_tabs.SelectedIndex = clamped;
 		RenderActiveTab();
@@ -195,8 +281,9 @@ internal sealed class HelpView : Grid
 	{
 		bool hasText = !string.IsNullOrEmpty(_searchBox.Text) && _searchBox.Text.Trim().Length > 0;
 		_clearSearchBtn.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+		_searchPlaceholder.Visibility = string.IsNullOrEmpty(_searchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
 
-		if (hasText && _activeTab == 3)
+		if (hasText && _activeTab == 4)
 		{
 			_activeTab = 0;
 			_tabs.SelectedIndex = 0;
@@ -218,6 +305,8 @@ internal sealed class HelpView : Grid
 		else if (_activeTab == 1)
 			sv.Content = BuildToursTab();
 		else if (_activeTab == 2)
+			sv.Content = BuildGlossaryTab();
+		else if (_activeTab == 3)
 			sv.Content = BuildShortcutsTab();
 		else
 			sv.Content = BuildPrivacyAndAboutTab();
@@ -230,7 +319,7 @@ internal sealed class HelpView : Grid
 		StackPanel root = new StackPanel();
 		_articleCards.Clear();
 
-		// Category filter chips
+		// Category filter chips in task-based order
 		List<string> categories = new List<string>();
 		categories.Add("All");
 		categories.AddRange(HelpContent.GetCategories());
@@ -296,7 +385,7 @@ internal sealed class HelpView : Grid
 			root.Children.Add(UiKit.MakeEmptyState(
 				"search",
 				"No matching articles",
-				"Try a simpler keyword or switch the category filter back to All.",
+				"Try everyday words like 'disk full', 'remove junk', 'duplicates', or switch the category back to All.",
 				"Clear filters",
 				delegate
 				{
@@ -459,18 +548,42 @@ internal sealed class HelpView : Grid
 				bodyPanel.Children.Add(techWrap);
 			}
 
-			if (!string.IsNullOrEmpty(article.RelatedTourId))
+			// Direct action button(s): navigate to target page and/or launch related tour
+			bool hasPageAction = !string.IsNullOrEmpty(article.ActionPage);
+			bool hasTourAction = !string.IsNullOrEmpty(article.RelatedTourId);
+			if (hasPageAction || hasTourAction)
 			{
-				string tourId = article.RelatedTourId;
-				Button tourBtn = UiKit.MakeSecondaryButton("Start related tour", "compass", delegate
+				WrapPanel actionRow = new WrapPanel();
+				actionRow.Margin = new Thickness(0, 14, 0, 0);
+
+				if (hasPageAction)
 				{
-					RaiseStartTour(tourId);
-				});
-				tourBtn.Height = 34;
-				tourBtn.Padding = new Thickness(12, 0, 12, 0);
-				tourBtn.HorizontalAlignment = HorizontalAlignment.Left;
-				tourBtn.Margin = new Thickness(0, 14, 0, 0);
-				bodyPanel.Children.Add(tourBtn);
+					string targetPage = article.ActionPage;
+					string actionLabel = !string.IsNullOrEmpty(article.ActionLabel) ? article.ActionLabel : ("Open " + targetPage);
+					Button navBtn = UiKit.MakePrimaryButton(actionLabel, "arrow-right", delegate
+					{
+						RaiseNavigate(targetPage);
+					});
+					navBtn.Height = 34;
+					navBtn.Padding = new Thickness(14, 0, 14, 0);
+					navBtn.Margin = new Thickness(0, 0, 10, 6);
+					actionRow.Children.Add(navBtn);
+				}
+
+				if (hasTourAction)
+				{
+					string tourId = article.RelatedTourId;
+					string tourLabel = (!hasPageAction && !string.IsNullOrEmpty(article.ActionLabel)) ? article.ActionLabel : "Start related tour";
+					Button tourBtn = hasPageAction
+						? UiKit.MakeSecondaryButton(tourLabel, "compass", delegate { RaiseStartTour(tourId); })
+						: UiKit.MakePrimaryButton(tourLabel, "compass", delegate { RaiseStartTour(tourId); });
+					tourBtn.Height = 34;
+					tourBtn.Padding = new Thickness(12, 0, 12, 0);
+					tourBtn.Margin = new Thickness(0, 0, 10, 6);
+					actionRow.Children.Add(tourBtn);
+				}
+
+				bodyPanel.Children.Add(actionRow);
 			}
 
 			sp.Children.Add(bodyPanel);
@@ -571,7 +684,7 @@ internal sealed class HelpView : Grid
 		hero.Child = hg;
 		root.Children.Add(hero);
 
-		TextBlock subHeading = UiKit.MakeText("Contextual mini-tours", 15, FontWeights.SemiBold, "TextPrimaryBrush", false);
+		TextBlock subHeading = UiKit.MakeText("Task-based mini-tours", 15, FontWeights.SemiBold, "TextPrimaryBrush", false);
 		subHeading.Margin = new Thickness(0, 0, 0, 12);
 		root.Children.Add(subHeading);
 
@@ -593,7 +706,7 @@ internal sealed class HelpView : Grid
 			root.Children.Add(UiKit.MakeEmptyState(
 				"compass",
 				"No matching tours",
-				"Clear your search query to browse all 8 contextual mini-tours.",
+				"Clear your search query to browse all 8 task-based mini-tours.",
 				"Clear search",
 				delegate { _searchBox.Text = string.Empty; }));
 			return root;
@@ -710,6 +823,108 @@ internal sealed class HelpView : Grid
 		layout.Children.Add(bottom);
 
 		card.Child = layout;
+		return card;
+	}
+
+	private UIElement BuildGlossaryTab()
+	{
+		StackPanel root = new StackPanel();
+		string query = (_searchBox.Text ?? string.Empty).Trim();
+
+		TextBlock intro = UiKit.MakeText(
+			"Plain-language explanations for storage measurements and concepts used across Storage Watch.",
+			13, FontWeights.Normal, "TextSecondaryBrush", false);
+		intro.TextWrapping = TextWrapping.Wrap;
+		intro.Margin = new Thickness(0, 0, 0, 14);
+		root.Children.Add(intro);
+
+		List<GlossaryTerm> filtered = new List<GlossaryTerm>();
+		for (int i = 0; i < _allGlossary.Count; i++)
+		{
+			GlossaryTerm g = _allGlossary[i];
+			if (query.Length == 0
+				|| (g.Term != null && g.Term.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+				|| (g.ShortDefinition != null && g.ShortDefinition.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+				|| (g.Details != null && g.Details.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))
+			{
+				filtered.Add(g);
+			}
+		}
+
+		if (filtered.Count == 0)
+		{
+			root.Children.Add(UiKit.MakeEmptyState(
+				"book-open",
+				"No matching glossary terms",
+				"Clear your search to see all 12 storage terms.",
+				"Clear search",
+				delegate { _searchBox.Text = string.Empty; }));
+			return root;
+		}
+
+		TextBlock countNote = UiKit.MakeText(
+			"Showing " + filtered.Count.ToString() + " of " + _allGlossary.Count.ToString() + " terms",
+			12, FontWeights.Normal, "TextMutedBrush", true);
+		countNote.Margin = new Thickness(0, 0, 0, 12);
+		root.Children.Add(countNote);
+
+		UniformGrid grid = new UniformGrid();
+		grid.Columns = 2;
+		for (int i = 0; i < filtered.Count; i++)
+		{
+			GlossaryTerm term = filtered[i];
+			Border card = BuildGlossaryCard(term);
+			bool isLeft = (i % 2 == 0);
+			card.Margin = new Thickness(isLeft ? 0 : 7, 0, isLeft ? 7 : 0, 12);
+			grid.Children.Add(card);
+		}
+		root.Children.Add(grid);
+
+		return root;
+	}
+
+	private static Border BuildGlossaryCard(GlossaryTerm term)
+	{
+		Border card = new Border();
+		card.CornerRadius = DesignTokens.RadiusPanel;
+		card.Padding = new Thickness(18, 15, 18, 15);
+		card.BorderThickness = new Thickness(1);
+		card.SnapsToDevicePixels = true;
+		card.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
+		card.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+
+		StackPanel sp = new StackPanel();
+
+		StackPanel head = new StackPanel();
+		head.Orientation = Orientation.Horizontal;
+		head.Margin = new Thickness(0, 0, 0, 6);
+
+		FrameworkElement bookIcon = IconLibrary.CreateIconElement("book-open", 14, "TextMutedBrush", 1.8);
+		bookIcon.VerticalAlignment = VerticalAlignment.Center;
+		bookIcon.Margin = new Thickness(0, 0, 7, 0);
+		head.Children.Add(bookIcon);
+
+		TextBlock title = UiKit.MakeText(term.Term ?? string.Empty, 14.5, FontWeights.SemiBold, "TextPrimaryBrush", false);
+		title.TextWrapping = TextWrapping.Wrap;
+		head.Children.Add(title);
+
+		sp.Children.Add(head);
+
+		TextBlock shortDef = UiKit.MakeText(term.ShortDefinition ?? string.Empty, 13, FontWeights.Medium, "TextPrimaryBrush", false);
+		shortDef.TextWrapping = TextWrapping.Wrap;
+		shortDef.LineHeight = 19;
+		sp.Children.Add(shortDef);
+
+		if (!string.IsNullOrEmpty(term.Details))
+		{
+			TextBlock details = UiKit.MakeText(term.Details, 12.2, FontWeights.Normal, "TextSecondaryBrush", false);
+			details.TextWrapping = TextWrapping.Wrap;
+			details.LineHeight = 18;
+			details.Margin = new Thickness(0, 6, 0, 0);
+			sp.Children.Add(details);
+		}
+
+		card.Child = sp;
 		return card;
 	}
 
@@ -846,7 +1061,7 @@ internal sealed class HelpView : Grid
 
 		// 1. Privacy commitments
 		List<string> privacy = HelpContent.GetPrivacyPoints();
-		string[] privacyIcons = new string[] { "lock", "eye-off", "file-text", "shield-check" };
+		string[] privacyIcons = new string[] { "lock", "eye-off", "shield-check", "settings" };
 		UIElement[] privacyRows = new UIElement[privacy.Count];
 		for (int i = 0; i < privacy.Count; i++)
 		{
@@ -993,5 +1208,21 @@ internal sealed class HelpView : Grid
 		Action<string> h = StartTourRequested;
 		if (h != null)
 			h(tourId);
+	}
+
+	private void RaiseStartDemo()
+	{
+		Action h = StartDemoRequested;
+		if (h != null)
+			h();
+	}
+
+	private void RaiseNavigate(string pageKey)
+	{
+		if (string.IsNullOrEmpty(pageKey))
+			return;
+		Action<string> h = NavigateRequested;
+		if (h != null)
+			h(pageKey);
 	}
 }

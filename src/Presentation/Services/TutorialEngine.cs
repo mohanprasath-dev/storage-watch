@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 // Guided interactive spotlight tour catalog and live-control overlay engine for Storage Watch v3.0.
 // Uses DynamicResource brushes exclusively (zero hard-coded theme colors) and safe C# 5 syntax.
@@ -42,7 +43,7 @@ internal static class TutorialCatalog
 		{
 			Id = MainTourId,
 			Title = "Storage Watch guided tour",
-			Description = "Walk through the dashboard, explorer, analytics, developer insights, safe cleanup, and theme settings.",
+			Description = "A quick 10-step walkthrough covering your drives, scans, growth history, developer storage, safe cleanup, and settings.",
 			EstimatedTime = "2 min",
 			IconName = "compass"
 		};
@@ -50,11 +51,11 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-metrics",
-			Title = "Your storage at a glance",
-			Description = "These summary cards highlight total capacity, free space, warning status, and recent growth so you can check disk health in a single glance.",
+			Title = "See your storage at a glance",
+			Description = "Summary cards show total capacity, free space, warnings, and recent change right at the top.",
 			TargetPage = "Overview",
 			TargetKey = "dashboard.metrics",
-			ActionHint = "Watch for changes after each scan.",
+			ActionHint = "Updates automatically after every scan.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
@@ -62,8 +63,8 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-drives",
-			Title = "Understanding your drives",
-			Description = "Each drive card shows used and available space for a fixed disk. Click a drive to focus your view or spot low-space warnings early.",
+			Title = "Check each drive",
+			Description = "Compare used and available space across your selected drives and catch low-space warnings early.",
 			TargetPage = "Overview",
 			TargetKey = "dashboard.drives",
 			ActionHint = "",
@@ -74,11 +75,11 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-scan",
-			Title = "Running a scan",
-			Description = "Click Scan now to run a read-only metadata pass over your monitored drives. Your files are never modified, moved, or uploaded.",
+			Title = "Run a read-only scan",
+			Description = "Click Scan now to measure your drives locally. Nothing is ever moved, modified, or uploaded.",
 			TargetPage = "Overview",
 			TargetKey = "dashboard.scan",
-			ActionHint = "Tip: Press Ctrl+R anytime to reload the latest report.",
+			ActionHint = "Press Ctrl+R anytime to reload the latest saved report.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
@@ -86,8 +87,8 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-folders",
-			Title = "Finding large folders",
-			Description = "Review the largest and fastest-growing folders right on the dashboard to see what is consuming space before digging deeper.",
+			Title = "Spot the biggest folders",
+			Description = "See which folders take the most room or grew fastest since your last snapshot.",
 			TargetPage = "Overview",
 			TargetKey = "dashboard.folders",
 			ActionHint = "",
@@ -98,11 +99,11 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-explorer",
-			Title = "Exploring storage",
-			Description = "Drill down folder by folder, filter by name or type, and sort by total size or growth delta since your previous snapshot.",
+			Title = "Explore inside folders",
+			Description = "Drill down folder by folder, filter by name, and sort by total size or recent growth.",
 			TargetPage = "Explorer",
 			TargetKey = "explorer.workspace",
-			ActionHint = "Press Ctrl+F on list views to jump straight to the filter box.",
+			ActionHint = "Press Ctrl+F to jump straight to the filter box.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
@@ -110,8 +111,8 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-analytics",
-			Title = "Understanding storage growth",
-			Description = "Track free space over time and compare snapshots to distinguish steady growth from a sudden drop after a big download or build.",
+			Title = "Track storage growth",
+			Description = "Review free-space history to tell steady growth apart from a sudden download or build spike.",
 			TargetPage = "Analytics",
 			TargetKey = "analytics.chart",
 			ActionHint = "",
@@ -122,11 +123,11 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-dev-dups",
-			Title = "Developer artifacts and duplicates",
-			Description = "Inspect build outputs, package caches, and ecosystems here, or open Duplicates to find identical files while respecting NTFS hard links.",
+			Title = "Check caches and duplicates",
+			Description = "Review developer build caches here, or open Duplicate files to find identical copies without double-counting hard links.",
 			TargetPage = "Developer",
 			TargetKey = "nav.duplicates",
-			ActionHint = "Protected virtual disks and databases are flagged clearly.",
+			ActionHint = "Protected virtual disks and databases stay clearly marked.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
@@ -134,11 +135,11 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-cleanup",
-			Title = "Safe cleanup",
-			Description = "Nothing is ever deleted automatically. Cleanup always lets you review selected items first, confirm explicitly, and send them to the Recycle Bin.",
+			Title = "Review cleanup safely",
+			Description = "Nothing is deleted automatically. Cleanup always confirms your choices first and moves items to the Recycle Bin.",
 			TargetPage = "Cleanup",
 			TargetKey = "cleanup.list",
-			ActionHint = "Recycled items can always be restored from the Windows Recycle Bin.",
+			ActionHint = "Restore items anytime from the Windows Recycle Bin.",
 			OptionalActionLabel = "Preview safe confirmation",
 			ActionKind = "SimulatedCleanup"
 		});
@@ -146,8 +147,8 @@ internal static class TutorialCatalog
 		tour.Steps.Add(new TutorialStep
 		{
 			Id = "step-settings",
-			Title = "Personalize your experience",
-			Description = "Switch between System, Porcelain Light, and Carbon Dark themes, tune alert thresholds, add folder exclusions, or manage scheduled monitoring.",
+			Title = "Customize Storage Watch",
+			Description = "Pick Light, Dark, or System themes, tune alerts, exclude folders, or pause automatic monitoring.",
 			TargetPage = "Settings",
 			TargetKey = "settings.appearance",
 			ActionHint = "",
@@ -159,7 +160,7 @@ internal static class TutorialCatalog
 		{
 			Id = "step-done",
 			Title = "You're all set",
-			Description = "You can reopen this tour, browse all 20 offline help articles, or try shorter topic guides anytime by pressing F1 or using Ctrl+K.",
+			Description = "Press F1 anytime for contextual help, glossary definitions, or short task-based guides.",
 			TargetPage = "Overview",
 			TargetKey = "",
 			ActionHint = "Press Finish to start exploring Storage Watch.",
@@ -174,89 +175,56 @@ internal static class TutorialCatalog
 	{
 		List<TutorialDefinition> tours = new List<TutorialDefinition>();
 
-		// 1. Running your first scan
-		TutorialDefinition firstScan = new TutorialDefinition
+		// 1. Find what's filling my drive
+		TutorialDefinition findFilling = new TutorialDefinition
 		{
-			Id = "first-scan",
-			Title = "Running your first scan",
-			Description = "Start a read-only scan and see where your baseline metrics appear.",
+			Id = "find-filling",
+			Title = "Find what's filling my drive",
+			Description = "Run a quick read-only scan and spot your heaviest folders right away.",
 			EstimatedTime = "45 sec",
-			IconName = "play"
+			IconName = "hard-drive"
 		};
-		firstScan.Steps.Add(new TutorialStep
+		findFilling.Steps.Add(new TutorialStep
 		{
-			Id = "fs-1",
-			Title = "Choose Scan now",
-			Description = "Click Scan now to scan monitored drives locally. Scanning reads metadata only and leaves your files untouched.",
+			Id = "ff-1",
+			Title = "Start a read-only scan",
+			Description = "Click Scan now to refresh drive usage and folder sizes locally without changing any files.",
 			TargetPage = "Overview",
 			TargetKey = "dashboard.scan",
-			ActionHint = "Only one scan runs at a time to keep disk I/O calm.",
+			ActionHint = "Only one scan runs at a time to keep your PC responsive.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
-		firstScan.Steps.Add(new TutorialStep
+		findFilling.Steps.Add(new TutorialStep
 		{
-			Id = "fs-2",
-			Title = "Check summary cards",
-			Description = "Once the scan completes, these cards update with total capacity, free space, and weekly change.",
+			Id = "ff-2",
+			Title = "Check capacity and growth",
+			Description = "Summary cards show free space, warning status, and recent change at a glance.",
 			TargetPage = "Overview",
 			TargetKey = "dashboard.metrics",
 			ActionHint = "",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
-		firstScan.Steps.Add(new TutorialStep
+		findFilling.Steps.Add(new TutorialStep
 		{
-			Id = "fs-3",
-			Title = "Inspect top folders",
-			Description = "Review the biggest folders right away or click through to Explorer for deeper sorting.",
+			Id = "ff-3",
+			Title = "Review top folders",
+			Description = "Start with the biggest or fastest-growing folders listed here before drilling deeper.",
 			TargetPage = "Overview",
 			TargetKey = "dashboard.folders",
 			ActionHint = "",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
-		tours.Add(firstScan);
+		tours.Add(findFilling);
 
-		// 2. Understanding disk measurements
-		TutorialDefinition measurements = new TutorialDefinition
-		{
-			Id = "disk-measurements",
-			Title = "Understanding disk measurements",
-			Description = "Learn how used space, allocated bytes, and hard links affect reported totals.",
-			EstimatedTime = "1 min",
-			IconName = "hard-drive"
-		};
-		measurements.Steps.Add(new TutorialStep
-		{
-			Id = "dm-1",
-			Title = "Drive capacity overview",
-			Description = "Drive cards compare used and free bytes reported directly by the Windows volume.",
-			TargetPage = "Overview",
-			TargetKey = "dashboard.drives",
-			ActionHint = "",
-			OptionalActionLabel = "",
-			ActionKind = ""
-		});
-		measurements.Steps.Add(new TutorialStep
-		{
-			Id = "dm-2",
-			Title = "Logical vs allocated size",
-			Description = "In Explorer, folder sizes account for local disk metadata. Sparse files, compressed files, and cloud placeholders may occupy less allocated space than their logical size.",
-			TargetPage = "Explorer",
-			TargetKey = "explorer.workspace",
-			ActionHint = "Hard links and junctions are handled safely to avoid double-counting.",
-			OptionalActionLabel = "",
-			ActionKind = ""
-		});
-		tours.Add(measurements);
-
-		// 3. Finding large files
+		// 2. Find large files
 		TutorialDefinition largeFiles = new TutorialDefinition
 		{
 			Id = "large-files",
-			Title = "Finding large files",
-			Description = "Filter and sort folders and files to quickly locate heavy space users.",
+			Title = "Find large files",
+			Description = "Sort and filter folders to quickly track down heavy Downloads, videos, and backups.",
 			EstimatedTime = "45 sec",
 			IconName = "folder-open"
 		};
@@ -264,7 +232,7 @@ internal static class TutorialCatalog
 		{
 			Id = "lf-1",
 			Title = "Start with top folders",
-			Description = "Overview surfaces the heaviest folders from your latest report so you can spot quick wins first.",
+			Description = "Overview highlights the largest folders from your latest scan for quick wins.",
 			TargetPage = "Overview",
 			TargetKey = "dashboard.folders",
 			ActionHint = "",
@@ -274,74 +242,41 @@ internal static class TutorialCatalog
 		largeFiles.Steps.Add(new TutorialStep
 		{
 			Id = "lf-2",
-			Title = "Drill down in Explorer",
-			Description = "Use Explorer to filter by path, sort by size, and navigate inside nested folders without rescanning.",
+			Title = "Drill down in Explore storage",
+			Description = "Sort by size, filter by name, and step inside nested folders without rescanning.",
 			TargetPage = "Explorer",
 			TargetKey = "explorer.workspace",
-			ActionHint = "Press Ctrl+F to focus the filter input quickly.",
+			ActionHint = "Press Ctrl+F to focus the filter box.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
 		tours.Add(largeFiles);
 
-		// 4. Reviewing duplicate files
-		TutorialDefinition duplicates = new TutorialDefinition
-		{
-			Id = "duplicates",
-			Title = "Reviewing duplicate files",
-			Description = "Spot identical copies safely without being misled by NTFS hard links.",
-			EstimatedTime = "1 min",
-			IconName = "copy"
-		};
-		duplicates.Steps.Add(new TutorialStep
-		{
-			Id = "dup-1",
-			Title = "Open the Duplicates view",
-			Description = "Duplicates groups identical files by size first, then verifies matches by content hash so scans stay fast.",
-			TargetPage = "Duplicates",
-			TargetKey = "nav.duplicates",
-			ActionHint = "Cloud-only placeholders are skipped to avoid unintended downloads.",
-			OptionalActionLabel = "",
-			ActionKind = ""
-		});
-		duplicates.Steps.Add(new TutorialStep
-		{
-			Id = "dup-2",
-			Title = "Review hard links carefully",
-			Description = "Paths pointing to the same NTFS file data are marked as hard links. Removing only one link will not free disk space until all links are removed.",
-			TargetPage = "Duplicates",
-			TargetKey = "",
-			ActionHint = "Always double-check which copy you want to keep before recycling extras.",
-			OptionalActionLabel = "",
-			ActionKind = ""
-		});
-		tours.Add(duplicates);
-
-		// 5. Understanding developer storage
+		// 3. Understand developer storage
 		TutorialDefinition devStorage = new TutorialDefinition
 		{
 			Id = "dev-storage",
-			Title = "Understanding developer storage",
-			Description = "Separate regenerable build folders from shared caches and protected virtual disks.",
+			Title = "Understand developer storage",
+			Description = "Tell regenerable build outputs apart from shared caches and protected virtual disks.",
 			EstimatedTime = "1 min",
 			IconName = "code-2"
 		};
 		devStorage.Steps.Add(new TutorialStep
 		{
 			Id = "dev-1",
-			Title = "Ecosystem classification",
-			Description = "Storage Watch classifies folders such as node_modules, bin/obj, build caches, and virtual disks so you know what can be regenerated.",
+			Title = "Review safety labels",
+			Description = "Folders like node_modules, bin/obj, and caches are grouped by ecosystem and regenerability.",
 			TargetPage = "Developer",
 			TargetKey = "",
-			ActionHint = "Protected files such as .vhdx and database files are flagged clearly.",
+			ActionHint = "Protected files like .vhdx and databases are clearly flagged.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
 		devStorage.Steps.Add(new TutorialStep
 		{
 			Id = "dev-2",
-			Title = "Review before cleaning",
-			Description = "When an ecosystem provides an official cleanup command, review it carefully or send eligible folders to Cleanup for Recycle Bin confirmation.",
+			Title = "Confirm before removing",
+			Description = "Send eligible folders to Review cleanup or run an ecosystem's official cleanup command when shown.",
 			TargetPage = "Cleanup",
 			TargetKey = "cleanup.list",
 			ActionHint = "",
@@ -350,75 +285,53 @@ internal static class TutorialCatalog
 		});
 		tours.Add(devStorage);
 
-		// 6. Comparing snapshots
-		TutorialDefinition snapshots = new TutorialDefinition
+		// 4. Find duplicates
+		TutorialDefinition duplicates = new TutorialDefinition
 		{
-			Id = "compare-snapshots",
-			Title = "Comparing snapshots",
-			Description = "See how your free space has changed over days, weeks, or sudden drops.",
+			Id = "duplicates",
+			Title = "Find duplicates",
+			Description = "Locate identical file copies safely while respecting NTFS hard links.",
 			EstimatedTime = "45 sec",
-			IconName = "history"
+			IconName = "copy"
 		};
-		snapshots.Steps.Add(new TutorialStep
+		duplicates.Steps.Add(new TutorialStep
 		{
-			Id = "sn-1",
-			Title = "Read the growth chart",
-			Description = "Analytics plots your local free-space history so you can spot steady leaks or sharp drops right away.",
-			TargetPage = "Analytics",
-			TargetKey = "analytics.chart",
-			ActionHint = "All trend data stays in your local Reports folder.",
+			Id = "dup-1",
+			Title = "Open Duplicate files",
+			Description = "Files are grouped by size first, then verified by content hash to keep checks fast.",
+			TargetPage = "Duplicates",
+			TargetKey = "nav.duplicates",
+			ActionHint = "Online-only cloud files are skipped automatically.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
-		snapshots.Steps.Add(new TutorialStep
+		duplicates.Steps.Add(new TutorialStep
 		{
-			Id = "sn-2",
-			Title = "Follow deltas in Explorer",
-			Description = "Sort folders by delta in Explorer to match a free-space drop with the exact directory that grew.",
-			TargetPage = "Explorer",
-			TargetKey = "explorer.workspace",
-			ActionHint = "",
+			Id = "dup-2",
+			Title = "Check hard links first",
+			Description = "Shared NTFS hard links only free space after every link to that data is removed.",
+			TargetPage = "Duplicates",
+			TargetKey = "",
+			ActionHint = "Verify which copy you want to keep before recycling extras.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
-		tours.Add(snapshots);
+		tours.Add(duplicates);
 
-		// 7. Configuring alerts
-		TutorialDefinition alerts = new TutorialDefinition
-		{
-			Id = "alerts",
-			Title = "Configuring alerts",
-			Description = "Tune low-space warnings, quiet hours, cooldowns, exclusions, and scheduled checks.",
-			EstimatedTime = "45 sec",
-			IconName = "bell"
-		};
-		alerts.Steps.Add(new TutorialStep
-		{
-			Id = "al-1",
-			Title = "Alert and schedule settings",
-			Description = "Adjust your low-space percentage, sudden-drop threshold, notification cooldown, quiet hours, and excluded folders inside Settings.",
-			TargetPage = "Settings",
-			TargetKey = "settings.appearance",
-			ActionHint = "Turn off Scheduled Monitoring anytime if you prefer manual checks only.",
-			OptionalActionLabel = "",
-			ActionKind = ""
-		});
-		tours.Add(alerts);
-
-		// 8. Reviewing cleanup safely
+		// 5. Review cleanup safely
 		TutorialDefinition safeCleanup = new TutorialDefinition
 		{
 			Id = "safe-cleanup",
-			Title = "Reviewing cleanup safely",
-			Description = "Practice how Recycle Bin confirmation keeps your files protected.",
+			Title = "Review cleanup safely",
+			Description = "See how explicit confirmation and the Recycle Bin protect your files.",
 			EstimatedTime = "45 sec",
 			IconName = "shield-check"
 		};
 		safeCleanup.Steps.Add(new TutorialStep
 		{
 			Id = "sc-1",
-			Title = "Select items deliberately",
-			Description = "Only explicitly eligible folders appear here. Nothing is ever queued or removed automatically.",
+			Title = "Choose items deliberately",
+			Description = "Nothing is ever removed automatically. Review each path and size estimate before confirming.",
 			TargetPage = "Cleanup",
 			TargetKey = "cleanup.list",
 			ActionHint = "",
@@ -429,14 +342,102 @@ internal static class TutorialCatalog
 		{
 			Id = "sc-2",
 			Title = "Recycle Bin recovery",
-			Description = "Every confirmed cleanup sends items to the Windows Recycle Bin so you can restore them anytime if you change your mind.",
+			Description = "Confirmed items go to the Windows Recycle Bin so you can restore them if you change your mind.",
 			TargetPage = "Cleanup",
 			TargetKey = "",
-			ActionHint = "Open Recycle Bin, right-click any item, and click Restore.",
+			ActionHint = "Open Recycle Bin, right-click the item, and select Restore.",
 			OptionalActionLabel = "",
 			ActionKind = ""
 		});
 		tours.Add(safeCleanup);
+
+		// 6. Monitor storage automatically
+		TutorialDefinition alerts = new TutorialDefinition
+		{
+			Id = "alerts",
+			Title = "Monitor storage automatically",
+			Description = "Set up lightweight daily checks, quiet hours, cooldowns, and folder exclusions.",
+			EstimatedTime = "45 sec",
+			IconName = "bell"
+		};
+		alerts.Steps.Add(new TutorialStep
+		{
+			Id = "al-1",
+			Title = "Adjust checks and alerts",
+			Description = "Choose when daily free-space checks run, tune warning levels, mute quiet hours, or exclude slow folders.",
+			TargetPage = "Settings",
+			TargetKey = "settings.appearance",
+			ActionHint = "Turn off Scheduled Monitoring anytime for manual-only scans.",
+			OptionalActionLabel = "",
+			ActionKind = ""
+		});
+		tours.Add(alerts);
+
+		// 7. Understand historical growth
+		TutorialDefinition snapshots = new TutorialDefinition
+		{
+			Id = "compare-snapshots",
+			Title = "Understand historical growth",
+			Description = "Use local snapshots and trends to see why free space changed over time.",
+			EstimatedTime = "45 sec",
+			IconName = "history"
+		};
+		snapshots.Steps.Add(new TutorialStep
+		{
+			Id = "sn-1",
+			Title = "Read your growth chart",
+			Description = "Analytics plots local free-space history so steady growth and sudden drops stand out clearly.",
+			TargetPage = "Analytics",
+			TargetKey = "analytics.chart",
+			ActionHint = "All trend history stays inside your local Reports folder.",
+			OptionalActionLabel = "",
+			ActionKind = ""
+		});
+		snapshots.Steps.Add(new TutorialStep
+		{
+			Id = "sn-2",
+			Title = "Compare folder deltas",
+			Description = "Sort by delta in Explore storage to pinpoint which folder grew between snapshots.",
+			TargetPage = "Explorer",
+			TargetKey = "explorer.workspace",
+			ActionHint = "",
+			OptionalActionLabel = "",
+			ActionKind = ""
+		});
+		tours.Add(snapshots);
+
+		// 8. Customize Storage Watch
+		TutorialDefinition customize = new TutorialDefinition
+		{
+			Id = "customize",
+			Title = "Customize Storage Watch",
+			Description = "Switch themes, adjust motion preferences, and tailor your sidebar and start page.",
+			EstimatedTime = "30 sec",
+			IconName = "settings"
+		};
+		customize.Steps.Add(new TutorialStep
+		{
+			Id = "cz-1",
+			Title = "Pick your theme",
+			Description = "Choose Follow system, Porcelain Light, or Carbon Dark — changes apply immediately.",
+			TargetPage = "Settings",
+			TargetKey = "settings.appearance",
+			ActionHint = "",
+			OptionalActionLabel = "Preview theme toggle",
+			ActionKind = "PreviewTheme"
+		});
+		customize.Steps.Add(new TutorialStep
+		{
+			Id = "cz-2",
+			Title = "Find help anytime",
+			Description = "Press F1 on any screen to open relevant offline articles, glossary terms, and keyboard shortcuts.",
+			TargetPage = "Help",
+			TargetKey = "nav.help",
+			ActionHint = "Press Ctrl+B anytime to expand or collapse the sidebar.",
+			OptionalActionLabel = "",
+			ActionKind = ""
+		});
+		tours.Add(customize);
 
 		return tours;
 	}
@@ -449,10 +450,17 @@ internal static class TutorialCatalog
 		if (string.Equals(id, MainTourId, StringComparison.OrdinalIgnoreCase))
 			return GetMainTour();
 
+		// Preserve backward-compatible aliases for earlier links and saved records
+		string resolvedId = id;
+		if (string.Equals(id, "first-scan", StringComparison.OrdinalIgnoreCase))
+			resolvedId = "find-filling";
+		else if (string.Equals(id, "disk-measurements", StringComparison.OrdinalIgnoreCase))
+			resolvedId = "compare-snapshots";
+
 		List<TutorialDefinition> contextual = GetContextualTours();
 		for (int i = 0; i < contextual.Count; i++)
 		{
-			if (string.Equals(contextual[i].Id, id, StringComparison.OrdinalIgnoreCase))
+			if (string.Equals(contextual[i].Id, resolvedId, StringComparison.OrdinalIgnoreCase))
 				return contextual[i];
 		}
 		return null;
@@ -462,6 +470,7 @@ internal static class TutorialCatalog
 internal sealed class TutorialOverlay : Grid
 {
 	private const double SpotlightPadding = 8.0;
+	private const double SpotlightRadius = 10.0;
 	private const double CardWidth = 360.0;
 	private const double CardGap = 14.0;
 	private const double WindowMargin = 16.0;
@@ -482,8 +491,11 @@ internal sealed class TutorialOverlay : Grid
 
 	private TutorialDefinition _currentTour;
 	private int _currentIndex;
+	private int _stepGeneration;
 	private bool _layoutHooked;
+	private bool _themeHooked;
 	private bool _updating;
+	private bool _broughtIntoViewForStep;
 	private Rect _lastHostRect = Rect.Empty;
 	private Rect _lastHoleRect = Rect.Empty;
 	private bool _hasLastHole;
@@ -516,7 +528,7 @@ internal sealed class TutorialOverlay : Grid
 
 		_ringPath = new Path();
 		_ringPath.IsHitTestVisible = false;
-		_ringPath.StrokeThickness = 2.0;
+		_ringPath.StrokeThickness = 2.5;
 		_ringPath.Fill = Brushes.Transparent;
 		_ringPath.SetResourceReference(Shape.StrokeProperty, "FocusRingBrush");
 
@@ -647,7 +659,11 @@ internal sealed class TutorialOverlay : Grid
 		_card.Child = stack;
 		Children.Add(_card);
 
-		SizeChanged += delegate { UpdateSpotlight(); };
+		SizeChanged += delegate
+		{
+			if (IsActive)
+				ForceReposition();
+		};
 		PreviewKeyDown += OnOverlayKeyDown;
 	}
 
@@ -681,7 +697,7 @@ internal sealed class TutorialOverlay : Grid
 		_hasLastHole = false;
 
 		Visibility = Visibility.Visible;
-		HookLayoutUpdated();
+		HookEvents();
 		ApplyCurrentStep();
 		Focus();
 	}
@@ -691,7 +707,8 @@ internal sealed class TutorialOverlay : Grid
 		TutorialDefinition finished = _currentTour;
 		_currentTour = null;
 		_currentIndex = 0;
-		UnhookLayoutUpdated();
+		_stepGeneration++;
+		UnhookEvents();
 		Visibility = Visibility.Collapsed;
 		_scrimPath.Data = Geometry.Empty;
 		_ringPath.Data = Geometry.Empty;
@@ -732,10 +749,39 @@ internal sealed class TutorialOverlay : Grid
 		Stop(false);
 	}
 
+	// Allows MainWindow (for example after sidebar expand/collapse) to refresh the spotlight cleanly.
+	internal void ForceReposition()
+	{
+		if (!IsActive)
+			return;
+
+		_lastHostRect = Rect.Empty;
+		_lastHoleRect = Rect.Empty;
+		_hasLastHole = false;
+
+		UpdateSpotlight();
+
+		int gen = _stepGeneration;
+		Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(delegate
+		{
+			if (IsActive && _stepGeneration == gen)
+			{
+				_lastHostRect = Rect.Empty;
+				_lastHoleRect = Rect.Empty;
+				_hasLastHole = false;
+				UpdateSpotlight();
+			}
+		}));
+	}
+
 	private void ApplyCurrentStep()
 	{
 		if (_currentTour == null || _currentIndex < 0 || _currentIndex >= _currentTour.Steps.Count)
 			return;
+
+		_stepGeneration++;
+		int gen = _stepGeneration;
+		_broughtIntoViewForStep = false;
 
 		TutorialStep step = _currentTour.Steps[_currentIndex];
 		int total = _currentTour.Steps.Count;
@@ -779,15 +825,71 @@ internal sealed class TutorialOverlay : Grid
 		_nextButton.Content = isLast ? "Finish" : "Next";
 		_skipButton.Visibility = isLast ? Visibility.Collapsed : Visibility.Visible;
 
-		// Force a fresh geometry & tooltip placement after page navigation
+		// Invalidate previous step geometry immediately so target highlights without stale frame lag
+		_lastHostRect = Rect.Empty;
 		_lastHoleRect = Rect.Empty;
 		_hasLastHole = false;
 
-		Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(delegate
+		// Immediate attempt if target is already laid out with non-zero dimensions
+		TryBringTargetIntoView(step);
+		UpdateSpotlight();
+
+		// Follow up after Loaded and Render passes to lock onto newly navigated / scrolled targets
+		Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
 		{
+			if (!IsActive || _stepGeneration != gen)
+				return;
+			TryBringTargetIntoView(step);
+			_lastHoleRect = Rect.Empty;
+			_hasLastHole = false;
 			UpdateSpotlight();
 		}));
-		UpdateSpotlight();
+
+		Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(delegate
+		{
+			if (!IsActive || _stepGeneration != gen)
+				return;
+			UpdateSpotlight();
+		}));
+	}
+
+	private void TryBringTargetIntoView(TutorialStep step)
+	{
+		if (_broughtIntoViewForStep || step == null || string.IsNullOrEmpty(step.TargetKey) || TargetResolver == null)
+			return;
+
+		FrameworkElement target = TargetResolver(step.TargetKey);
+		if (target == null || target.Visibility != Visibility.Visible)
+			return;
+
+		if (IsInsideScrollViewer(target))
+		{
+			_broughtIntoViewForStep = true;
+			try
+			{
+				target.BringIntoView();
+			}
+			catch (InvalidOperationException)
+			{
+			}
+		}
+	}
+
+	private static bool IsInsideScrollViewer(DependencyObject node)
+	{
+		DependencyObject current = node;
+		while (current != null)
+		{
+			DependencyObject parent = null;
+			if (current is Visual)
+				parent = VisualTreeHelper.GetParent(current);
+			if (parent == null)
+				parent = LogicalTreeHelper.GetParent(current);
+			if (parent is ScrollViewer)
+				return true;
+			current = parent;
+		}
+		return false;
 	}
 
 	private void RebuildProgressDots(int total, int activeIndex)
@@ -848,22 +950,38 @@ internal sealed class TutorialOverlay : Grid
 		}
 	}
 
-	private void HookLayoutUpdated()
+	private void HookEvents()
 	{
 		if (!_layoutHooked)
 		{
 			_layoutHooked = true;
 			LayoutUpdated += OnLayoutUpdated;
 		}
+		if (!_themeHooked)
+		{
+			_themeHooked = true;
+			DesignTokens.ThemeChanged += OnThemeChanged;
+		}
 	}
 
-	private void UnhookLayoutUpdated()
+	private void UnhookEvents()
 	{
 		if (_layoutHooked)
 		{
 			_layoutHooked = false;
 			LayoutUpdated -= OnLayoutUpdated;
 		}
+		if (_themeHooked)
+		{
+			_themeHooked = false;
+			DesignTokens.ThemeChanged -= OnThemeChanged;
+		}
+	}
+
+	private void OnThemeChanged(object sender, EventArgs e)
+	{
+		if (IsActive)
+			ForceReposition();
 	}
 
 	private void OnLayoutUpdated(object sender, EventArgs e)
@@ -894,7 +1012,7 @@ internal sealed class TutorialOverlay : Grid
 			if (!string.IsNullOrEmpty(step.TargetKey) && TargetResolver != null)
 			{
 				FrameworkElement target = TargetResolver(step.TargetKey);
-				if (target != null && target.IsVisible && target.ActualWidth > 0 && target.ActualHeight > 0)
+				if (target != null && target.Visibility == Visibility.Visible && target.ActualWidth > 0 && target.ActualHeight > 0)
 				{
 					try
 					{
@@ -929,12 +1047,12 @@ internal sealed class TutorialOverlay : Grid
 			RectangleGeometry fullBounds = new RectangleGeometry(hostRect);
 			if (hasHole)
 			{
-				RectangleGeometry holeGeom = new RectangleGeometry(holeRect, 12, 12);
+				RectangleGeometry holeGeom = new RectangleGeometry(holeRect, SpotlightRadius, SpotlightRadius);
 				CombinedGeometry scrimGeom = new CombinedGeometry(GeometryCombineMode.Exclude, fullBounds, holeGeom);
 				scrimGeom.Freeze();
 				_scrimPath.Data = scrimGeom;
 
-				RectangleGeometry ringGeom = new RectangleGeometry(holeRect, 12, 12);
+				RectangleGeometry ringGeom = new RectangleGeometry(holeRect, SpotlightRadius, SpotlightRadius);
 				ringGeom.Freeze();
 				_ringPath.Data = ringGeom;
 			}
@@ -973,35 +1091,86 @@ internal sealed class TutorialOverlay : Grid
 			double spaceRight = hostW - holeRect.Right - WindowMargin;
 			double spaceLeft = holeRect.Left - WindowMargin;
 
-			if (spaceBelow >= cardH + CardGap)
+			// Pick the side that fits cleanly without covering the target, breaking ties by largest margin.
+			// Preferred order when tied: below -> above -> right -> left.
+			double neededV = cardH + CardGap;
+			double neededH = cardW + CardGap;
+
+			int bestSide = -1; // 0=below, 1=above, 2=right, 3=left
+			double bestMargin = -1.0;
+
+			if (spaceBelow >= neededV && spaceBelow > bestMargin)
 			{
-				// Prefer below target
+				bestSide = 0;
+				bestMargin = spaceBelow;
+			}
+			if (spaceAbove >= neededV && spaceAbove > bestMargin)
+			{
+				bestSide = 1;
+				bestMargin = spaceAbove;
+			}
+			if (spaceRight >= neededH && spaceRight > bestMargin)
+			{
+				bestSide = 2;
+				bestMargin = spaceRight;
+			}
+			if (spaceLeft >= neededH && spaceLeft > bestMargin)
+			{
+				bestSide = 3;
+				bestMargin = spaceLeft;
+			}
+
+			if (bestSide == 0)
+			{
 				x = holeRect.Left + (holeRect.Width - cardW) * 0.5;
 				y = holeRect.Bottom + CardGap;
 			}
-			else if (spaceAbove >= cardH + CardGap)
+			else if (bestSide == 1)
 			{
-				// Flip above target
 				x = holeRect.Left + (holeRect.Width - cardW) * 0.5;
 				y = holeRect.Top - cardH - CardGap;
 			}
-			else if (spaceRight >= cardW + CardGap)
+			else if (bestSide == 2)
 			{
-				// Place right of target
 				x = holeRect.Right + CardGap;
 				y = holeRect.Top + (holeRect.Height - cardH) * 0.5;
 			}
-			else if (spaceLeft >= cardW + CardGap)
+			else if (bestSide == 3)
 			{
-				// Place left of target
 				x = holeRect.Left - cardW - CardGap;
 				y = holeRect.Top + (holeRect.Height - cardH) * 0.5;
 			}
 			else
 			{
-				// Fallback to centered card when target fills almost the whole viewport
-				x = (hostW - cardW) * 0.5;
-				y = (hostH - cardH) * 0.5;
+				// None of the four sides can fit the card completely outside the spotlight.
+				// Anchor to the corner on the side with the largest available space to minimize overlap.
+				double maxMargin = Math.Max(Math.Max(spaceBelow, spaceAbove), Math.Max(spaceRight, spaceLeft));
+				bool fillsViewport = holeRect.Width >= hostW - WindowMargin * 3 && holeRect.Height >= hostH - WindowMargin * 3;
+				if (fillsViewport)
+				{
+					x = (hostW - cardW) * 0.5;
+					y = (hostH - cardH) * 0.5;
+				}
+				else if (maxMargin == spaceRight)
+				{
+					x = hostW - cardW - WindowMargin;
+					y = WindowMargin;
+				}
+				else if (maxMargin == spaceLeft)
+				{
+					x = WindowMargin;
+					y = WindowMargin;
+				}
+				else if (maxMargin == spaceBelow)
+				{
+					x = hostW - cardW - WindowMargin;
+					y = hostH - cardH - WindowMargin;
+				}
+				else
+				{
+					x = hostW - cardW - WindowMargin;
+					y = WindowMargin;
+				}
 			}
 		}
 

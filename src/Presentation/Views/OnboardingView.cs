@@ -47,6 +47,7 @@ internal sealed class OnboardingView : Grid
 	internal event Action<bool> Completed;
 	internal event Action Skipped;
 	internal event Action StartTourRequested;
+	internal event Action StartDemoRequested;
 	internal event Action OpenPrivacyHelpRequested;
 	internal event Action<string> ThemeChangedRequested;
 
@@ -59,8 +60,8 @@ internal sealed class OnboardingView : Grid
 		AutomationProperties.SetName(this, "Storage Watch welcome setup");
 
 		_card = new Border();
-		_card.MaxWidth = 680;
-		_card.Width = 660;
+		_card.MaxWidth = 700;
+		_card.Width = 680;
 		_card.HorizontalAlignment = HorizontalAlignment.Center;
 		_card.VerticalAlignment = VerticalAlignment.Center;
 		_card.Margin = new Thickness(24);
@@ -91,7 +92,7 @@ internal sealed class OnboardingView : Grid
 		_footerBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		_footerBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-		_skipBtn = UiKit.MakeGhostButton("Skip setup", null, delegate { RaiseSkipped(); });
+		_skipBtn = UiKit.MakeGhostButton("Explore without setup", null, delegate { RaiseSkipped(); });
 		_skipBtn.HorizontalAlignment = HorizontalAlignment.Left;
 		Grid.SetColumn(_skipBtn, 0);
 		_footerBar.Children.Add(_skipBtn);
@@ -280,12 +281,12 @@ internal sealed class OnboardingView : Grid
 		sp.Children.Add(headline);
 
 		TextBlock copy = UiKit.MakeText(
-			"A calm, local Windows storage monitor. Inspect drives, track folder growth over time, spot developer caches, and clean up safely using the Recycle Bin — with zero cloud uploads or telemetry.",
-			14.5, FontWeights.Normal, "TextSecondaryBrush", false);
+			"Find large folders, understand storage growth and review what you can safely remove.",
+			15, FontWeights.Normal, "TextSecondaryBrush", false);
 		copy.TextAlignment = TextAlignment.Center;
 		copy.TextWrapping = TextWrapping.Wrap;
-		copy.MaxWidth = 510;
-		copy.LineHeight = 22;
+		copy.MaxWidth = 490;
+		copy.LineHeight = 23;
 		copy.Margin = new Thickness(0, 14, 0, 26);
 		sp.Children.Add(copy);
 
@@ -329,12 +330,21 @@ internal sealed class OnboardingView : Grid
 		startBtn.Margin = new Thickness(0, 0, 12, 0);
 		actions.Children.Add(startBtn);
 
-		Button skipBtn = UiKit.MakeGhostButton("Skip setup", null, delegate { RaiseSkipped(); });
+		Button skipBtn = UiKit.MakeSecondaryButton("Explore without setup", null, delegate { RaiseSkipped(); });
 		skipBtn.Height = 42;
 		skipBtn.Padding = new Thickness(16, 0, 16, 0);
 		actions.Children.Add(skipBtn);
 
 		sp.Children.Add(actions);
+
+		// Subtle sample data exploration link
+		Button demoLink = UiKit.MakeGhostButton("Try with sample data", "sparkles", delegate { RaiseStartDemo(); });
+		demoLink.HorizontalAlignment = HorizontalAlignment.Center;
+		demoLink.Margin = new Thickness(0, 12, 0, 0);
+		demoLink.Height = 32;
+		demoLink.Padding = new Thickness(12, 0, 12, 0);
+		sp.Children.Add(demoLink);
+
 		return sp;
 	}
 
@@ -342,17 +352,26 @@ internal sealed class OnboardingView : Grid
 	{
 		StackPanel sp = new StackPanel();
 
-		TextBlock title = UiKit.MakeText("What would you like to monitor?", 24, FontWeights.SemiBold, "TextPrimaryBrush", false);
+		TextBlock title = UiKit.MakeText("Understand your drives", 24, FontWeights.SemiBold, "TextPrimaryBrush", false);
 		title.TextWrapping = TextWrapping.Wrap;
 		sp.Children.Add(title);
 
 		TextBlock sub = UiKit.MakeText(
-			"Choose the drives Storage Watch should track for free-space alerts and folder scans. You can update this anytime in Settings.",
+			"Pick the drives you want Storage Watch to check. Local drives are usually selected by default; removable USB drives and virtual disks are optional. You can change this anytime in Settings.",
 			13.5, FontWeights.Normal, "TextSecondaryBrush", false);
 		sub.TextWrapping = TextWrapping.Wrap;
 		sub.LineHeight = 20;
-		sub.Margin = new Thickness(0, 6, 0, 18);
+		sub.Margin = new Thickness(0, 6, 0, 12);
 		sp.Children.Add(sub);
+
+		// Plain-language category legend
+		WrapPanel legend = new WrapPanel();
+		legend.Margin = new Thickness(0, 0, 0, 14);
+		legend.Children.Add(MakeLegendChip("Local drive", "info", "Built-in SSD or HDD"));
+		legend.Children.Add(MakeLegendChip("Removable drive", "warning", "USB or SD card"));
+		legend.Children.Add(MakeLegendChip("Virtual/Other", "neutral", "Mounted or network"));
+		legend.Children.Add(MakeLegendChip("Unavailable", "critical", "Disconnected or locked"));
+		sp.Children.Add(legend);
 
 		List<DriveMetric> drives = new List<DriveMetric>();
 		try
@@ -368,7 +387,7 @@ internal sealed class OnboardingView : Grid
 		_driveRoots.Clear();
 
 		ScrollViewer sv = new ScrollViewer();
-		sv.MaxHeight = 270;
+		sv.MaxHeight = 250;
 		sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
 		sv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
 
@@ -376,7 +395,7 @@ internal sealed class OnboardingView : Grid
 		if (drives.Count == 0)
 		{
 			Border empty = UiKit.MakeSectionCard(
-				UiKit.MakeText("No fixed or removable drives were detected on this device.", 13, FontWeights.Normal, "TextMutedBrush", false),
+				UiKit.MakeText("No drives were detected right now. You can continue and add or scan drives later.", 13, FontWeights.Normal, "TextMutedBrush", false),
 				new Thickness(18));
 			list.Children.Add(empty);
 		}
@@ -402,6 +421,48 @@ internal sealed class OnboardingView : Grid
 		return sp;
 	}
 
+	private static StackPanel MakeLegendChip(string label, string tone, string note)
+	{
+		StackPanel row = new StackPanel();
+		row.Orientation = Orientation.Horizontal;
+		row.Margin = new Thickness(0, 0, 14, 6);
+		Border badge = UiKit.MakeStatusBadge(label, tone);
+		badge.VerticalAlignment = VerticalAlignment.Center;
+		row.Children.Add(badge);
+
+		TextBlock hint = UiKit.MakeText(note, 11.5, FontWeights.Normal, "TextMutedBrush", false);
+		hint.VerticalAlignment = VerticalAlignment.Center;
+		hint.Margin = new Thickness(6, 0, 0, 0);
+		row.Children.Add(hint);
+		return row;
+	}
+
+	private static void ClassifyDrive(DriveMetric dm, out string categoryLabel, out string categoryTone, out string helperText)
+	{
+		string dt = dm.DriveTypeText ?? string.Empty;
+		if (string.Equals(dt, "Fixed", StringComparison.OrdinalIgnoreCase))
+		{
+			categoryLabel = "Local drive";
+			categoryTone = "info";
+			helperText = "Recommended for everyday space tracking";
+		}
+		else if (string.Equals(dt, "Removable", StringComparison.OrdinalIgnoreCase))
+		{
+			categoryLabel = "Removable drive";
+			categoryTone = "warning";
+			helperText = "Checked only when plugged in";
+		}
+		else
+		{
+			categoryLabel = "Virtual/Other";
+			categoryTone = "neutral";
+			helperText = "Optional virtual, network, or special volume";
+		}
+
+		if (!dm.Ready)
+			helperText = string.IsNullOrEmpty(dm.StatusMessage) ? "Currently unavailable or not ready" : dm.StatusMessage;
+	}
+
 	private Border BuildDriveOptionCard(DriveMetric dm)
 	{
 		Border card = new Border();
@@ -411,6 +472,11 @@ internal sealed class OnboardingView : Grid
 		card.SnapsToDevicePixels = true;
 		card.SetResourceReference(Border.BackgroundProperty, "SurfacePrimaryBrush");
 		card.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+
+		string categoryLabel;
+		string categoryTone;
+		string helperText;
+		ClassifyDrive(dm, out categoryLabel, out categoryTone, out helperText);
 
 		Grid g = new Grid();
 		g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -428,7 +494,7 @@ internal sealed class OnboardingView : Grid
 		cb.IsEnabled = dm.Ready;
 		cb.VerticalAlignment = VerticalAlignment.Center;
 		cb.Margin = new Thickness(0, 0, 12, 0);
-		AutomationProperties.SetName(cb, "Monitor drive " + dm.Root + " " + dm.Label);
+		AutomationProperties.SetName(cb, "Monitor " + categoryLabel + " " + dm.Root + " " + dm.Label);
 		SetColumn(cb, 0);
 		g.Children.Add(cb);
 
@@ -449,8 +515,7 @@ internal sealed class OnboardingView : Grid
 		rootText.VerticalAlignment = VerticalAlignment.Center;
 		topLine.Children.Add(rootText);
 
-		bool isRemovable = string.Equals(dm.DriveTypeText, "Removable", StringComparison.OrdinalIgnoreCase);
-		Border typeBadge = UiKit.MakeStatusBadge(isRemovable ? "Removable" : "Fixed", isRemovable ? "warning" : "info");
+		Border typeBadge = UiKit.MakeStatusBadge(categoryLabel, categoryTone);
 		typeBadge.Margin = new Thickness(10, 0, 0, 0);
 		topLine.Children.Add(typeBadge);
 
@@ -462,12 +527,17 @@ internal sealed class OnboardingView : Grid
 		}
 		mid.Children.Add(topLine);
 
+		TextBlock noteText = UiKit.MakeText(helperText, 11.5, FontWeights.Normal, "TextMutedBrush", false);
+		noteText.TextWrapping = TextWrapping.Wrap;
+		noteText.Margin = new Thickness(0, 3, 0, 0);
+		mid.Children.Add(noteText);
+
 		if (dm.Ready)
 		{
 			double fraction = dm.TotalBytes > 0 ? (dm.UsedBytes * 1.0 / dm.TotalBytes) : 0.0;
 			string barKey = dm.LowSpace ? "ChartWarningBrush" : "ChartCapacityBrush";
 			Border bar = UiKit.MakeUsageBar(fraction, barKey, 6);
-			bar.Margin = new Thickness(0, 8, 16, 0);
+			bar.Margin = new Thickness(0, 7, 16, 0);
 			mid.Children.Add(bar);
 		}
 		SetColumn(mid, 1);
@@ -490,7 +560,7 @@ internal sealed class OnboardingView : Grid
 		}
 		else
 		{
-			TextBlock statusText = UiKit.MakeText(dm.StatusMessage ?? "Not ready", 12, FontWeights.Normal, "TextMutedBrush", false);
+			TextBlock statusText = UiKit.MakeText("Skipped", 12, FontWeights.Normal, "TextMutedBrush", false);
 			right.Children.Add(statusText);
 		}
 		SetColumn(right, 2);
@@ -504,17 +574,27 @@ internal sealed class OnboardingView : Grid
 	{
 		StackPanel sp = new StackPanel();
 
-		TextBlock title = UiKit.MakeText("Stay ahead of low storage.", 24, FontWeights.SemiBold, "TextPrimaryBrush", false);
+		TextBlock title = UiKit.MakeText("Choose how Storage Watch checks your drives", 23, FontWeights.SemiBold, "TextPrimaryBrush", false);
 		title.TextWrapping = TextWrapping.Wrap;
 		sp.Children.Add(title);
 
 		TextBlock sub = UiKit.MakeText(
-			"Tune how often Storage Watch checks your drives and when it should alert you. Defaults are gentle and run under your standard Windows account.",
+			"Automatic monitoring only checks space and records trends — it never cleans up files for you.",
 			13.5, FontWeights.Normal, "TextSecondaryBrush", false);
 		sub.TextWrapping = TextWrapping.Wrap;
 		sub.LineHeight = 20;
-		sub.Margin = new Thickness(0, 6, 0, 16);
+		sub.Margin = new Thickness(0, 6, 0, 14);
 		sp.Children.Add(sub);
+
+		// Plain-language 3-part distinction card
+		StackPanel modesList = new StackPanel();
+		modesList.Children.Add(MakeMonitoringModeRow("clock", "Daily free-space check", "Lightweight — quickly records free space once a day and watches for sudden drops."));
+		modesList.Children.Add(MakeMonitoringModeRow("folder-open", "Detailed folder scan", "Scheduled interval — updates folder sizes and growth history for Explore storage."));
+		modesList.Children.Add(MakeMonitoringModeRow("shield-check", "User-initiated cleanup", "Never automatic — files only move to the Recycle Bin after you review and confirm."));
+
+		Border modesCard = UiKit.MakeSectionCard(modesList, new Thickness(16, 10, 16, 10));
+		modesCard.Margin = new Thickness(0, 0, 0, 14);
+		sp.Children.Add(modesCard);
 
 		_scheduledToggle = MakeToggle(_settings.ScheduledMonitoringEnabled, "Enable scheduled daily check");
 		_hourCombo = MakeHourCombo(_settings.PreferredNotificationHour);
@@ -527,28 +607,28 @@ internal sealed class OnboardingView : Grid
 			null,
 			null,
 			UiKit.MakeSettingRow(
-				"Scheduled daily monitoring",
-				"Records free space once a day via Windows Task Scheduler (no admin required).",
+				"Automatic daily free-space check",
+				"Creates or updates a per-user Windows Task Scheduler job (StorageWatch-<your user SID>) that runs silently under your standard account — no admin rights needed.",
 				_scheduledToggle),
 			UiKit.MakeSettingRow(
 				"Daily check time",
 				"Local hour when the lightweight check runs (default 10:00).",
 				_hourCombo),
 			UiKit.MakeSettingRow(
-				"Scan interval (days)",
+				"Detailed folder scan interval (days)",
 				"How many days between full folder snapshots (1 to 90, default 7).",
 				_intervalBox),
 			UiKit.MakeSettingRow(
-				"Low-space threshold (%)",
+				"Low-space warning (%)",
 				"Warn when free space drops below this percentage (1 to 50, default 15).",
 				_lowSpaceBox),
 			UiKit.MakeSettingRow(
-				"Sudden drop threshold (GiB)",
+				"Sudden drop alert (GiB)",
 				"Alert when free space drops sharply between checks (0.5 to 500, default 5.0).",
 				_suddenDropBox),
 			UiKit.MakeSettingRow(
 				"Quiet hours",
-				"Silence alert notifications overnight so checks never interrupt you.",
+				"Silence alert notifications overnight (22:00 to 07:00).",
 				_quietHoursToggle));
 		sp.Children.Add(card);
 
@@ -560,16 +640,40 @@ internal sealed class OnboardingView : Grid
 		return sp;
 	}
 
+	private static Grid MakeMonitoringModeRow(string iconName, string title, string desc)
+	{
+		Grid row = new Grid();
+		row.Margin = new Thickness(0, 5, 0, 5);
+		row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+		FrameworkElement ic = IconLibrary.CreateIconElement(iconName, 15, "TextPrimaryBrush", 1.8);
+		ic.VerticalAlignment = VerticalAlignment.Top;
+		ic.Margin = new Thickness(0, 2, 10, 0);
+		SetColumn(ic, 0);
+		row.Children.Add(ic);
+
+		StackPanel txt = new StackPanel();
+		txt.Children.Add(UiKit.MakeText(title, 12.5, FontWeights.SemiBold, "TextPrimaryBrush", false));
+		TextBlock d = UiKit.MakeText(desc, 12, FontWeights.Normal, "TextSecondaryBrush", false);
+		d.TextWrapping = TextWrapping.Wrap;
+		txt.Children.Add(d);
+		SetColumn(txt, 1);
+		row.Children.Add(txt);
+
+		return row;
+	}
+
 	private UIElement BuildPrivacyStep()
 	{
 		StackPanel sp = new StackPanel();
 
-		TextBlock title = UiKit.MakeText("Your files stay yours.", 24, FontWeights.SemiBold, "TextPrimaryBrush", false);
+		TextBlock title = UiKit.MakeText("Private and safe by design.", 24, FontWeights.SemiBold, "TextPrimaryBrush", false);
 		title.TextWrapping = TextWrapping.Wrap;
 		sp.Children.Add(title);
 
 		TextBlock sub = UiKit.MakeText(
-			"Storage Watch is designed for trust from the ground up. Everything runs locally on your machine with full transparency.",
+			"Everything runs locally on your PC, and you stay in complete control of what is scanned or removed.",
 			13.5, FontWeights.Normal, "TextSecondaryBrush", false);
 		sub.TextWrapping = TextWrapping.Wrap;
 		sub.LineHeight = 20;
@@ -577,7 +681,7 @@ internal sealed class OnboardingView : Grid
 		sp.Children.Add(sub);
 
 		List<string> points = HelpContent.GetPrivacyPoints();
-		string[] icons = new string[] { "lock", "eye-off", "file-text", "shield-check" };
+		string[] icons = new string[] { "lock", "eye-off", "shield-check", "settings" };
 
 		Border card = UiKit.MakeSectionCard(BuildPrivacyRows(points, icons), new Thickness(20, 12, 20, 12));
 		sp.Children.Add(card);
@@ -682,20 +786,20 @@ internal sealed class OnboardingView : Grid
 		iconCircle.Child = ic;
 		sp.Children.Add(iconCircle);
 
-		TextBlock title = UiKit.MakeText("You're ready to explore.", 30, FontWeights.SemiBold, "TextPrimaryBrush", false);
+		TextBlock title = UiKit.MakeText("You're ready to go.", 30, FontWeights.SemiBold, "TextPrimaryBrush", false);
 		title.TextAlignment = TextAlignment.Center;
 		title.TextWrapping = TextWrapping.Wrap;
 		sp.Children.Add(title);
 
 		string drivesSummary = _selectedDrivesCache.Count > 0
 			? string.Join(", ", _selectedDrivesCache.ToArray())
-			: "fixed drives";
+			: "local drives";
 		string scheduleSummary = _settings.ScheduledMonitoringEnabled
-			? string.Format(CultureInfo.InvariantCulture, "Daily checks at {0:00}:00", _settings.PreferredNotificationHour)
+			? string.Format(CultureInfo.InvariantCulture, "Daily check at {0:00}:00", _settings.PreferredNotificationHour)
 			: "Manual scans only";
 
 		TextBlock copy = UiKit.MakeText(
-			"Monitoring " + drivesSummary + "  ·  " + scheduleSummary + "  ·  Low-space alert below " + _settings.LowSpacePercent.ToString(CultureInfo.InvariantCulture) + "%.",
+			"Checking " + drivesSummary + "  ·  " + scheduleSummary + "  ·  Low-space warning below " + _settings.LowSpacePercent.ToString(CultureInfo.InvariantCulture) + "%.",
 			13, FontWeights.Medium, "TextSecondaryBrush", false);
 		copy.TextAlignment = TextAlignment.Center;
 		copy.TextWrapping = TextWrapping.Wrap;
@@ -703,36 +807,45 @@ internal sealed class OnboardingView : Grid
 		sp.Children.Add(copy);
 
 		TextBlock note = UiKit.MakeText(
-			"Start your first read-only scan now, jump straight to the dashboard, or take a quick 10-step spotlight tour.",
+			"Choose how you would like to begin. You can switch views, pause checks, or press F1 for help anytime.",
 			13.5, FontWeights.Normal, "TextMutedBrush", false);
 		note.TextAlignment = TextAlignment.Center;
 		note.TextWrapping = TextWrapping.Wrap;
 		note.MaxWidth = 460;
 		note.LineHeight = 20;
-		note.Margin = new Thickness(0, 0, 0, 26);
+		note.Margin = new Thickness(0, 0, 0, 24);
 		sp.Children.Add(note);
 
-		StackPanel primaryRow = new StackPanel();
-		primaryRow.Orientation = Orientation.Horizontal;
-		primaryRow.HorizontalAlignment = HorizontalAlignment.Center;
+		// Three clear choices
+		WrapPanel choices = new WrapPanel();
+		choices.HorizontalAlignment = HorizontalAlignment.Center;
 
-		Button scanBtn = UiKit.MakePrimaryButton("Start first scan", "play", delegate { RaiseCompleted(true); });
-		scanBtn.Height = 42;
-		scanBtn.Padding = new Thickness(20, 0, 20, 0);
-		scanBtn.Margin = new Thickness(0, 0, 10, 0);
-		primaryRow.Children.Add(scanBtn);
+		Button scanBtn = UiKit.MakePrimaryButton("Start my first scan", "play", delegate { RaiseCompleted(true); });
+		scanBtn.Height = 40;
+		scanBtn.Padding = new Thickness(18, 0, 18, 0);
+		scanBtn.Margin = new Thickness(5, 4, 5, 4);
+		choices.Children.Add(scanBtn);
 
-		Button exploreBtn = UiKit.MakeSecondaryButton("Explore dashboard", "layout-grid", delegate { RaiseCompleted(false); });
-		exploreBtn.Height = 42;
-		exploreBtn.Padding = new Thickness(18, 0, 18, 0);
-		primaryRow.Children.Add(exploreBtn);
+		Button tourBtn = UiKit.MakeSecondaryButton("Show me how it works", "compass", delegate { RaiseStartTour(); });
+		tourBtn.Height = 40;
+		tourBtn.Padding = new Thickness(16, 0, 16, 0);
+		tourBtn.Margin = new Thickness(5, 4, 5, 4);
+		choices.Children.Add(tourBtn);
 
-		sp.Children.Add(primaryRow);
+		Button exploreBtn = UiKit.MakeSecondaryButton("Explore the dashboard", "layout-grid", delegate { RaiseCompleted(false); });
+		exploreBtn.Height = 40;
+		exploreBtn.Padding = new Thickness(16, 0, 16, 0);
+		exploreBtn.Margin = new Thickness(5, 4, 5, 4);
+		choices.Children.Add(exploreBtn);
 
-		Button tourBtn = UiKit.MakeGhostButton("Show me around", "compass", delegate { RaiseStartTour(); });
-		tourBtn.HorizontalAlignment = HorizontalAlignment.Center;
-		tourBtn.Margin = new Thickness(0, 14, 0, 0);
-		sp.Children.Add(tourBtn);
+		sp.Children.Add(choices);
+
+		Button demoLink = UiKit.MakeGhostButton("Try with sample data", "sparkles", delegate { RaiseStartDemo(); });
+		demoLink.HorizontalAlignment = HorizontalAlignment.Center;
+		demoLink.Margin = new Thickness(0, 14, 0, 0);
+		demoLink.Height = 32;
+		demoLink.Padding = new Thickness(12, 0, 12, 0);
+		sp.Children.Add(demoLink);
 
 		return sp;
 	}
@@ -816,21 +929,21 @@ internal sealed class OnboardingView : Grid
 		int interval;
 		if (!int.TryParse(_intervalBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out interval) || interval < 1 || interval > 90)
 		{
-			ShowPrefError("Scan interval must be a whole number between 1 and 90 days.");
+			ShowPrefError("Detailed folder scan interval must be a whole number between 1 and 90 days.");
 			return false;
 		}
 
 		int lowPct;
 		if (!int.TryParse(_lowSpaceBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out lowPct) || lowPct < 1 || lowPct > 50)
 		{
-			ShowPrefError("Low-space threshold must be a whole number between 1% and 50%.");
+			ShowPrefError("Low-space warning must be a whole number between 1% and 50%.");
 			return false;
 		}
 
 		double dropGiB;
 		if (!double.TryParse(_suddenDropBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dropGiB) || double.IsNaN(dropGiB) || double.IsInfinity(dropGiB) || dropGiB < 0.5 || dropGiB > 500.0)
 		{
-			ShowPrefError("Sudden drop threshold must be between 0.5 and 500 GiB.");
+			ShowPrefError("Sudden drop alert must be between 0.5 and 500 GiB.");
 			return false;
 		}
 
@@ -872,6 +985,13 @@ internal sealed class OnboardingView : Grid
 	private void RaiseStartTour()
 	{
 		Action h = StartTourRequested;
+		if (h != null)
+			h();
+	}
+
+	private void RaiseStartDemo()
+	{
+		Action h = StartDemoRequested;
 		if (h != null)
 			h();
 	}
@@ -983,7 +1103,7 @@ internal sealed class UpgradeWelcomeBanner : Border
 		textStack.Children.Add(title);
 
 		TextBlock desc = UiKit.MakeText(
-			"Explore the refreshed interface, light and dark themes, and guided tutorials. All of your existing reports and settings have been preserved.",
+			"Explore the refreshed interface, light and dark themes, everyday help search, and guided tutorials. All of your existing reports and settings have been preserved.",
 			12.5, FontWeights.Normal, "TextSecondaryBrush", false);
 		desc.TextWrapping = TextWrapping.Wrap;
 		desc.Margin = new Thickness(0, 2, 0, 0);
