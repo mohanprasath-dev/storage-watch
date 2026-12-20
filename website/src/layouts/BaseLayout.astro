@@ -116,19 +116,19 @@ const faqSchema = includeFaqSchema
 		<link rel="apple-touch-icon" sizes="180x180" href={withBase('icons/apple-touch-icon.png')} />
 		<link rel="manifest" href={withBase('site.webmanifest')} />
 
-		<!-- Preload critical fonts -->
+		<!-- Preload critical WOFF2 fonts only -->
 		<link
 			rel="preload"
-			href={withBase('fonts/Geist-Regular.ttf')}
+			href={withBase('fonts/Geist-Regular.woff2')}
 			as="font"
-			type="font/ttf"
+			type="font/woff2"
 			crossorigin
 		/>
 		<link
 			rel="preload"
-			href={withBase('fonts/Geist-SemiBold.ttf')}
+			href={withBase('fonts/Geist-Medium.woff2')}
 			as="font"
-			type="font/ttf"
+			type="font/woff2"
 			crossorigin
 		/>
 

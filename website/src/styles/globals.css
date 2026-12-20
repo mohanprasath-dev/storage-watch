@@ -3,10 +3,10 @@
 @import './themes.css';
 @import './motion.css';
 
-/* Self-hosted Geist & Geist Mono font faces (SIL OFL 1.1) */
+/* Self-hosted Geist & Geist Mono WOFF2 font faces (SIL OFL 1.1) */
 @font-face {
 	font-family: 'Geist';
-	src: url('/storage-watch/fonts/Geist-Regular.ttf') format('truetype');
+	src: url('/storage-watch/fonts/Geist-Regular.woff2') format('woff2');
 	font-weight: 400;
 	font-style: normal;
 	font-display: swap;
@@ -14,7 +14,7 @@
 
 @font-face {
 	font-family: 'Geist';
-	src: url('/storage-watch/fonts/Geist-Medium.ttf') format('truetype');
+	src: url('/storage-watch/fonts/Geist-Medium.woff2') format('woff2');
 	font-weight: 500;
 	font-style: normal;
 	font-display: swap;
@@ -22,7 +22,7 @@
 
 @font-face {
 	font-family: 'Geist';
-	src: url('/storage-watch/fonts/Geist-SemiBold.ttf') format('truetype');
+	src: url('/storage-watch/fonts/Geist-SemiBold.woff2') format('woff2');
 	font-weight: 600;
 	font-style: normal;
 	font-display: swap;
@@ -30,7 +30,7 @@
 
 @font-face {
 	font-family: 'Geist';
-	src: url('/storage-watch/fonts/Geist-Bold.ttf') format('truetype');
+	src: url('/storage-watch/fonts/Geist-Bold.woff2') format('woff2');
 	font-weight: 700;
 	font-style: normal;
 	font-display: swap;
@@ -38,7 +38,7 @@
 
 @font-face {
 	font-family: 'Geist Mono';
-	src: url('/storage-watch/fonts/GeistMono-Regular.ttf') format('truetype');
+	src: url('/storage-watch/fonts/GeistMono-Regular.woff2') format('woff2');
 	font-weight: 400;
 	font-style: normal;
 	font-display: swap;
@@ -46,7 +46,7 @@
 
 @font-face {
 	font-family: 'Geist Mono';
-	src: url('/storage-watch/fonts/GeistMono-Medium.ttf') format('truetype');
+	src: url('/storage-watch/fonts/GeistMono-Medium.woff2') format('woff2');
 	font-weight: 500;
 	font-style: normal;
 	font-display: swap;

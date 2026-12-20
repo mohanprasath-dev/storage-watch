@@ -13,6 +13,7 @@ import { OpenSourceSection } from '@/components/sections/OpenSourceSection';
 import FaqSection from '@/components/sections/FaqSection.astro';
 import FinalCta from '@/components/sections/FinalCta.astro';
 import Footer from '@/components/layout/Footer.astro';
+import BrandLoader from '@/components/loading/BrandLoader.astro';
 ---
 
 <BaseLayout includeFaqSchema={true}>
@@ -22,7 +23,13 @@ import Footer from '@/components/layout/Footer.astro';
 		<TrustPrinciples />
 		<StorageProblemSection client:visible />
 		<FeatureShowcase client:visible />
-		<StorageWatchSimulator client:visible={{ rootMargin: '400px' }} />
+		<StorageWatchSimulator client:visible={{ rootMargin: '400px' }}>
+			<div slot="fallback" class="sw-section">
+				<div class="sw-container flex justify-center py-12">
+					<BrandLoader size={44} label="Loading interactive Storage Watch simulator" />
+				</div>
+			</div>
+		</StorageWatchSimulator>
 		<HowItWorks />
 		<PrivacySection client:visible />
 		<InstallationSection client:visible />

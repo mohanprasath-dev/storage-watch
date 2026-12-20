@@ -27,7 +27,7 @@ import {
 } from '@/data/simulator-data';
 import { formatGiB, formatMiB, formatPercent } from '@/lib/format';
 import { LOGO_QUADRANTS, LOGO_VIEWBOX } from '@/components/brand/logo-geometry';
-import { SectionErrorBoundary } from '@/components/loading/Feedback';
+import { SectionErrorBoundary, SkeletonDashboard } from '@/components/loading/Feedback';
 
 type SimulatorTab = 'overview' | 'explore' | 'changes' | 'duplicates' | 'cleanup';
 
@@ -287,7 +287,23 @@ function StorageWatchSimulatorInner() {
 							role="status"
 							aria-live="polite"
 						>
-							<span className="text-[var(--text-secondary)]">{scanNotice}</span>
+							<span className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
+								{isScanning && (
+									<svg
+										viewBox={LOGO_VIEWBOX}
+										width="14"
+										height="14"
+										aria-hidden="true"
+										style={{ animation: 'sw-spin 1.8s linear infinite' }}
+									>
+										<path d={LOGO_QUADRANTS.TL.d} fill="#D6E5F5" />
+										<path d={LOGO_QUADRANTS.TR.d} fill="#DFECD6" />
+										<path d={LOGO_QUADRANTS.BL.d} fill="#FFF1BC" />
+										<path d={LOGO_QUADRANTS.BR.d} fill="#E9DDF5" />
+									</svg>
+								)}
+								{scanNotice}
+							</span>
 							{isScanning && (
 								<div className="w-40 h-1.5 rounded-full bg-[var(--bg-muted)] overflow-hidden">
 									<div
@@ -446,7 +462,11 @@ function StorageWatchSimulatorInner() {
 								</div>
 							)}
 
-							{activeTab === 'overview' && (
+							{activeTab === 'overview' && isScanning && scanProgress < 28 && (
+								<SkeletonDashboard />
+							)}
+
+							{activeTab === 'overview' && !(isScanning && scanProgress < 28) && (
 								<div className="space-y-5">
 									<div className="flex flex-wrap items-center justify-between gap-2">
 										<div>

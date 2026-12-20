@@ -47,6 +47,9 @@ jobs:
       - name: Sync latest release metadata (with fallback)
         run: pnpm sync:release
 
+      - name: Lint
+        run: pnpm lint
+
       - name: Type check
         run: pnpm check
 
