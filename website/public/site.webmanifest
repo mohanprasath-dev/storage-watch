@@ -2,24 +2,24 @@
 	"name": "Storage Watch",
 	"short_name": "Storage Watch",
 	"description": "Free, open-source, offline-first disk space analyzer for Windows.",
-	"start_url": "/storage-watch/",
-	"scope": "/storage-watch/",
+	"start_url": "./",
+	"scope": "./",
 	"display": "standalone",
 	"background_color": "#F8F8F6",
 	"theme_color": "#191A1D",
 	"icons": [
 		{
-			"src": "/storage-watch/icons/icon-192.png",
+			"src": "./icons/icon-192.png",
 			"sizes": "192x192",
 			"type": "image/png"
 		},
 		{
-			"src": "/storage-watch/icons/icon-512.png",
+			"src": "./icons/icon-512.png",
 			"sizes": "512x512",
 			"type": "image/png"
 		},
 		{
-			"src": "/storage-watch/icons/icon-512-maskable.png",
+			"src": "./icons/icon-512-maskable.png",
 			"sizes": "512x512",
 			"type": "image/png",
 			"purpose": "maskable"
