@@ -27,6 +27,7 @@ import {
 } from '@/data/simulator-data';
 import { formatGiB, formatMiB, formatPercent } from '@/lib/format';
 import { LOGO_QUADRANTS, LOGO_VIEWBOX } from '@/components/brand/logo-geometry';
+import { SectionErrorBoundary } from '@/components/loading/Feedback';
 
 type SimulatorTab = 'overview' | 'explore' | 'changes' | 'duplicates' | 'cleanup';
 
@@ -39,6 +40,17 @@ const TABS: { id: SimulatorTab; label: string; icon: typeof LayoutGrid }[] = [
 ];
 
 export function StorageWatchSimulator() {
+	return (
+		<SectionErrorBoundary
+			fallbackTitle="Interactive simulator couldn't load"
+			fallbackMessage="The browser-only Storage Watch simulator encountered an error. No personal files were accessed."
+		>
+			<StorageWatchSimulatorInner />
+		</SectionErrorBoundary>
+	);
+}
+
+function StorageWatchSimulatorInner() {
 	const [drives, setDrives] = useState<DriveInfo[]>(() => createInitialDrives());
 	const [activeTab, setActiveTab] = useState<SimulatorTab>('overview');
 	const [selectedDriveId, setSelectedDriveId] = useState<'C' | 'D'>('D');
@@ -55,6 +67,8 @@ export function StorageWatchSimulator() {
 	const [confirmTarget, setConfirmTarget] = useState<FolderNode | null>(null);
 	const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
 	const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+	const dialogRef = useRef<HTMLDivElement | null>(null);
+	const lastTriggerRef = useRef<HTMLElement | null>(null);
 
 	const totals = useMemo(() => reconcileTotals(drives), [drives]);
 	const activeDrive = useMemo(
@@ -93,13 +107,36 @@ export function StorageWatchSimulator() {
 	useEffect(() => {
 		if (confirmTarget) {
 			cancelBtnRef.current?.focus();
+		} else if (lastTriggerRef.current) {
+			lastTriggerRef.current.focus();
+			lastTriggerRef.current = null;
 		}
 	}, [confirmTarget]);
 
 	useEffect(() => {
+		if (!confirmTarget) return;
 		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.key === 'Escape' && confirmTarget) {
+			if (e.key === 'Escape') {
+				e.preventDefault();
 				setConfirmTarget(null);
+				return;
+			}
+			if (e.key === 'Tab' && dialogRef.current) {
+				const focusable = Array.from(
+					dialogRef.current.querySelectorAll<HTMLElement>(
+						'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+					),
+				);
+				if (focusable.length === 0) return;
+				const first = focusable[0];
+				const last = focusable[focusable.length - 1];
+				if (e.shiftKey && document.activeElement === first) {
+					e.preventDefault();
+					last.focus();
+				} else if (!e.shiftKey && document.activeElement === last) {
+					e.preventDefault();
+					first.focus();
+				}
 			}
 		};
 		window.addEventListener('keydown', onKeyDown);
@@ -787,7 +824,10 @@ export function StorageWatchSimulator() {
 														) : (
 															<button
 																type="button"
-																onClick={() => setConfirmTarget(folder)}
+																onClick={(e) => {
+																	lastTriggerRef.current = e.currentTarget;
+																	setConfirmTarget(folder);
+																}}
 																className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-secondary)] text-[var(--text-primary)] px-3 py-1.5 text-xs font-medium cursor-pointer"
 															>
 																Review…
@@ -812,7 +852,10 @@ export function StorageWatchSimulator() {
 						aria-modal="true"
 						aria-labelledby="sim-cleanup-title"
 					>
-						<div className="w-full max-w-md rounded-[20px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 shadow-[var(--shadow-window)] space-y-4">
+						<div
+							ref={dialogRef}
+							className="w-full max-w-md rounded-[20px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 shadow-[var(--shadow-window)] space-y-4"
+						>
 							<div className="flex items-start gap-3">
 								<div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full sw-pastel-yellow">
 									<AlertTriangle size={18} aria-hidden="true" />

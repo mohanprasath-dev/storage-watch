@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ShieldCheck, X } from 'lucide-react';
 import { SITE_CONFIG } from '@/config/site';
 import { LOGO_QUADRANTS, LOGO_VIEWBOX } from '@/components/brand/logo-geometry';
@@ -28,6 +28,48 @@ const PRINCIPLES = [
 
 export function PrivacySection() {
 	const [dialogOpen, setDialogOpen] = useState(false);
+	const triggerRef = useRef<HTMLButtonElement | null>(null);
+	const dialogRef = useRef<HTMLDivElement | null>(null);
+	const cancelRef = useRef<HTMLButtonElement | null>(null);
+	const wasOpenRef = useRef(false);
+
+	useEffect(() => {
+		if (dialogOpen) {
+			wasOpenRef.current = true;
+			cancelRef.current?.focus();
+		} else if (wasOpenRef.current) {
+			wasOpenRef.current = false;
+			triggerRef.current?.focus();
+		}
+	}, [dialogOpen]);
+
+	useEffect(() => {
+		if (!dialogOpen) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				setDialogOpen(false);
+				return;
+			}
+			if (e.key === 'Tab' && dialogRef.current) {
+				const focusable = Array.from(
+					dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), [href]'),
+				);
+				if (focusable.length === 0) return;
+				const first = focusable[0];
+				const last = focusable[focusable.length - 1];
+				if (e.shiftKey && document.activeElement === first) {
+					e.preventDefault();
+					last.focus();
+				} else if (!e.shiftKey && document.activeElement === last) {
+					e.preventDefault();
+					first.focus();
+				}
+			}
+		};
+		window.addEventListener('keydown', onKeyDown);
+		return () => window.removeEventListener('keydown', onKeyDown);
+	}, [dialogOpen]);
 
 	return (
 		<section className="sw-section">
@@ -64,6 +106,7 @@ export function PrivacySection() {
 							</p>
 							<div className="flex flex-wrap items-center gap-3 pt-1">
 								<button
+									ref={triggerRef}
 									type="button"
 									onClick={() => setDialogOpen(true)}
 									className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[13px] bg-[var(--text-inverse)] text-[var(--bg-inverse)] font-medium text-sm border-0 cursor-pointer hover:opacity-90 transition-opacity"
@@ -107,7 +150,10 @@ export function PrivacySection() {
 						aria-modal="true"
 						aria-labelledby="privacy-dialog-title"
 					>
-						<div className="w-full max-w-md rounded-[20px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 shadow-[var(--shadow-window)] space-y-4">
+						<div
+							ref={dialogRef}
+							className="w-full max-w-md rounded-[20px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 shadow-[var(--shadow-window)] space-y-4"
+						>
 							<div className="flex items-start justify-between gap-3">
 								<div className="flex items-start gap-3">
 									<div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full sw-pastel-yellow">
@@ -139,9 +185,9 @@ export function PrivacySection() {
 							</div>
 							<div className="flex justify-end gap-2.5 pt-2">
 								<button
+									ref={cancelRef}
 									type="button"
 									onClick={() => setDialogOpen(false)}
-									autoFocus
 									className="sw-btn-primary"
 								>
 									Cancel

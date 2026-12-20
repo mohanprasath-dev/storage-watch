@@ -46,14 +46,18 @@ export function InstallationSection() {
 	const [copiedHash, setCopiedHash] = useState(false);
 	const [copiedCmd, setCopiedCmd] = useState(false);
 	const [copiedLink, setCopiedLink] = useState(false);
+	const [copyError, setCopyError] = useState<string | null>(null);
 
 	const active = INSTALL_STEPS[stepIndex];
 
 	async function handleCopy(text: string, setter: (v: boolean) => void) {
+		setCopyError(null);
 		const ok = await copyTextSafely(text);
 		if (ok) {
 			setter(true);
 			window.setTimeout(() => setter(false), 2000);
+		} else {
+			setCopyError('Clipboard unavailable in this browser context. Please select and copy the value manually.');
 		}
 	}
 
@@ -289,6 +293,11 @@ export function InstallationSection() {
 								<p className="m-0 text-[11px] leading-relaxed text-[var(--text-muted)]">
 									<strong>Unsigned build notice:</strong> This open-source release is not code-signed, so Windows SmartScreen may show a warning on first launch. Verify the SHA-256 checksum above before running.
 								</p>
+								{copyError && (
+									<p className="m-0 rounded-lg border border-[#DFC467] sw-pastel-yellow px-3 py-2 text-xs" role="alert">
+										{copyError}
+									</p>
+								)}
 							</div>
 						</div>
 					</div>
