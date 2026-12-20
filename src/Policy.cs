@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Collections.Generic;
 
 internal static class Policy
@@ -10,6 +11,18 @@ internal static class Policy
     internal static readonly string Roots = Path.Combine(Data, "cleanup-roots.txt");
     internal const int LowPercent = 15;
     internal const int IntervalDays = 7;
+
+    static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
+    static readonly HashSet<string> ProtectedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".vhdx", ".vdi", ".vmdk", ".sqlite", ".sqlite3", ".db", ".mdf", ".ldf"
+    };
 
     internal static IEnumerable<string> Drives()
     {
@@ -37,16 +50,73 @@ internal static class Policy
     internal static bool Local(string path)
     {
         if (string.IsNullOrEmpty(path) || path.Length < 3 || path.Length > 240 || path[1] != ':' || path[2] != '\\' ||
-            path.IndexOf(':', 2) >= 0 || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || path.Contains("/") ||
-            path.Contains("*") || path.Contains("?"))
+            path.IndexOf('\0') >= 0 || path.IndexOf(':', 2) >= 0 || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 ||
+            path.Contains("/") || path.Contains("*") || path.Contains("?"))
             return false;
         if (!Drives().Contains(path.Substring(0, 2), StringComparer.OrdinalIgnoreCase))
             return false;
         foreach (string part in path.Substring(3).Split('\\'))
+        {
             if (part.Length == 0 || part.EndsWith(".") || part.EndsWith(" "))
                 return false;
+            int dot = part.IndexOf('.');
+            string stem = (dot >= 0 ? part.Substring(0, dot) : part).TrimEnd(' ');
+            if (ReservedDeviceNames.Contains(stem))
+                return false;
+        }
         return true;
     }
+
+    internal static bool IsCloudPlaceholder(uint attributes)
+    {
+        // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE
+        return (attributes & (0x400000u | 0x40000u | 0x1000u)) != 0;
+    }
+
+    internal static bool IsProtectedFile(string path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        string normalized = path.Replace('/', '\\');
+        if (normalized.IndexOf(@"\.git\", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            normalized.EndsWith(@"\.git", StringComparison.OrdinalIgnoreCase))
+            return true;
+        string ext = Path.GetExtension(normalized);
+        return ext.Length > 0 && ProtectedExtensions.Contains(ext);
+    }
+
+    internal static void WriteTextAtomic(string targetPath, string content, Encoding encoding)
+    {
+        if (string.IsNullOrEmpty(targetPath))
+            throw new ArgumentException("Target path is required.", "targetPath");
+        string fullTarget = Path.GetFullPath(targetPath);
+        string dir = Path.GetDirectoryName(fullTarget);
+        if (string.IsNullOrEmpty(dir))
+            dir = ".";
+        else if (!Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+        string temp = Path.Combine(dir, Path.GetRandomFileName() + ".tmp");
+        try
+        {
+            using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(fs, encoding ?? Encoding.UTF8))
+            {
+                writer.Write(content ?? string.Empty);
+                writer.Flush();
+                fs.Flush(true);
+            }
+            if (File.Exists(fullTarget))
+                File.Replace(temp, fullTarget, null, true);
+            else
+                File.Move(temp, fullTarget);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+                File.Delete(temp);
+        }
+    }
+
     internal static bool Inside(string child, string parent)
     {
         return child.StartsWith(parent.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
@@ -56,6 +126,9 @@ internal static class Policy
         try
         {
             if (!Local(path) || !roots.Any(r => Local(r) && Inside(path, r)))
+                return false;
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (userProfile.Length > 0 && path.TrimEnd('\\').Equals(userProfile.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                 return false;
             foreach (var folder in new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles,
                                            Environment.SpecialFolder.ProgramFilesX86,
